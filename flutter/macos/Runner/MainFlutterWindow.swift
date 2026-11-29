@@ -216,6 +216,15 @@ class MainFlutterWindow: NSWindow {
                 case "terminate":
                     NSApplication.shared.terminate(self)
                     result(nil)
+                case "showLocalComputerUseControls":
+                    guard #available(macOS 14, *), let window = registrar.view?.window else {
+                        result(false)
+                        return
+                    }
+                    DispatchQueue.main.async {
+                        ComputerUseSocket.showControls(in: window)
+                        result(true)
+                    }
                 case "canRecordAudio":
                     switch AVCaptureDevice.authorizationStatus(for: .audio) {
                     case .authorized:

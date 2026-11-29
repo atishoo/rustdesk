@@ -422,11 +422,30 @@ class _GeneralState extends State<_General> {
         if (!isWeb) audio(context),
         if (!isWeb) record(context),
         if (!isWeb) WaylandCard(),
+        if (isMacOS && !bind.isDisableSettings()) localComputerUse(),
         other(),
         if (!bind.isIncomingOnly()) keyboardShortcuts(),
       ],
     ).marginOnly(bottom: _kListViewBottomMargin);
   }
+
+  Widget localComputerUse() => _Card(title: 'Local computer use', children: [
+        TextButton(
+          onPressed: () async {
+            try {
+              final shown = await kMacOSPermChannel.invokeMethod<bool>(
+                  'showLocalComputerUseControls');
+              if (shown != true) {
+                showToast(translate(
+                    'Local computer use requires macOS 14 or later.'));
+              }
+            } on PlatformException catch (error) {
+              showToast(error.message ?? error.code);
+            }
+          },
+          child: Text(translate('Manage local computer use')),
+        ),
+      ]);
 
   Widget keyboardShortcuts() {
     // The bindings JSON (LocalConfig key `keyboard-shortcuts`) holds three

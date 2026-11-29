@@ -29,6 +29,16 @@
 		84010BA8292CF66600152837 /* liblibcapylink.dylib in Frameworks */ = {isa = PBXBuildFile; fileRef = 84010BA7292CF66600152837 /* liblibcapylink.dylib */; settings = {ATTRIBUTES = (Weak, ); }; };
 		84010BA9292CF68300152837 /* liblibcapylink.dylib in Embed Libraries */ = {isa = PBXBuildFile; fileRef = 84010BA7292CF66600152837 /* liblibcapylink.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		C5E54335B73C89F72DB1B606 /* Pods_Runner.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 26C84465887F29AE938039CB /* Pods_Runner.framework */; };
+		29F68635D27B4FE93AB6AD9A /* ComputerUseSocket.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1083F0667A2075683DC662B8 /* ComputerUseSocket.swift */; };
+		DE708489EEA33825F1FCADF7 /* CursorCoordinates.swift in Sources */ = {isa = PBXBuildFile; fileRef = 104651849387FED931D0C48F /* CursorCoordinates.swift */; };
+		3A0CE7202B2CCE0083105C42 /* CursorMotionModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 966DE09766E2961DDD6A87C8 /* CursorMotionModel.swift */; };
+		B06D3669E5E8CF435F2CAA61 /* CursorWindowAnchor.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA916D02DE69497829F9BF8F /* CursorWindowAnchor.swift */; };
+		A27694D6F8599150EDC6B462 /* KeyMapping.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEDE7C1189216C333B8B2810 /* KeyMapping.swift */; };
+		F5632B872E3A7FF4CB1FD1BB /* MacComputerUse.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42C13DE4BB6F28F7A58D264A /* MacComputerUse.swift */; };
+		FC53423F425DFEC43BAED983 /* OpenComputerUse-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = 5E36A18E400B446D7B0B2FC5 /* OpenComputerUse-LICENSE.txt */; };
+		BF0CF66226EB57E0FBC1F361 /* SoftwareCursorGlyphRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1870F4E614AA04343DD00255 /* SoftwareCursorGlyphRenderer.swift */; };
+		9924FADCD2E1C6944487EDDB /* SoftwareCursorOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02597C08AC6B3586CFDFB701 /* SoftwareCursorOverlay.swift */; };
+		9DA56F22ABAAC19972186CC9 /* TargetedInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CD9595F4740236B12AA62D3 /* TargetedInput.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -78,6 +88,16 @@
 		9740EEB21CF90195004384FC /* Debug.xcconfig */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xcconfig; path = Debug.xcconfig; sourceTree = "<group>"; };
 		C3BB669FF6190AE1B11BCAEA /* Pods-Runner.profile.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.profile.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.profile.xcconfig"; sourceTree = "<group>"; };
 		CCB6FE9A2848A6B800E58D48 /* bridge_generated.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = bridge_generated.h; path = Runner/bridge_generated.h; sourceTree = "<group>"; };
+		1083F0667A2075683DC662B8 /* ComputerUseSocket.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComputerUseSocket.swift; sourceTree = "<group>"; };
+		104651849387FED931D0C48F /* CursorCoordinates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CursorCoordinates.swift; sourceTree = "<group>"; };
+		966DE09766E2961DDD6A87C8 /* CursorMotionModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CursorMotionModel.swift; sourceTree = "<group>"; };
+		AA916D02DE69497829F9BF8F /* CursorWindowAnchor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CursorWindowAnchor.swift; sourceTree = "<group>"; };
+		DEDE7C1189216C333B8B2810 /* KeyMapping.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyMapping.swift; sourceTree = "<group>"; };
+		42C13DE4BB6F28F7A58D264A /* MacComputerUse.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacComputerUse.swift; sourceTree = "<group>"; };
+		5E36A18E400B446D7B0B2FC5 /* OpenComputerUse-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = OpenComputerUse-LICENSE.txt; sourceTree = "<group>"; };
+		1870F4E614AA04343DD00255 /* SoftwareCursorGlyphRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SoftwareCursorGlyphRenderer.swift; sourceTree = "<group>"; };
+		02597C08AC6B3586CFDFB701 /* SoftwareCursorOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SoftwareCursorOverlay.swift; sourceTree = "<group>"; };
+		3CD9595F4740236B12AA62D3 /* TargetedInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TargetedInput.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -149,6 +169,7 @@
 		33FAB671232836740065AC1E /* Runner */ = {
 			isa = PBXGroup;
 			children = (
+				A9B9EDE124811BE6BF2A3631 /* ComputerUse */,
 				33CC10F02044A3C60003C045 /* AppDelegate.swift */,
 				33CC11122044BFA00003C045 /* MainFlutterWindow.swift */,
 				33E51913231747F40026EE4D /* DebugProfile.entitlements */,
@@ -176,6 +197,23 @@
 				26C84465887F29AE938039CB /* Pods_Runner.framework */,
 			);
 			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		A9B9EDE124811BE6BF2A3631 /* ComputerUse */ = {
+			isa = PBXGroup;
+			children = (
+				1083F0667A2075683DC662B8 /* ComputerUseSocket.swift */,
+				104651849387FED931D0C48F /* CursorCoordinates.swift */,
+				966DE09766E2961DDD6A87C8 /* CursorMotionModel.swift */,
+				AA916D02DE69497829F9BF8F /* CursorWindowAnchor.swift */,
+				DEDE7C1189216C333B8B2810 /* KeyMapping.swift */,
+				42C13DE4BB6F28F7A58D264A /* MacComputerUse.swift */,
+				5E36A18E400B446D7B0B2FC5 /* OpenComputerUse-LICENSE.txt */,
+				1870F4E614AA04343DD00255 /* SoftwareCursorGlyphRenderer.swift */,
+				02597C08AC6B3586CFDFB701 /* SoftwareCursorOverlay.swift */,
+				3CD9595F4740236B12AA62D3 /* TargetedInput.swift */,
+			);
+			path = ComputerUse;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -253,6 +291,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				FC53423F425DFEC43BAED983 /* OpenComputerUse-LICENSE.txt in Resources */,
 				33CC10F62044A3C60003C045 /* MainMenu.xib in Resources */,
 				7ED2B35F2BB007420099885C /* AppIcon.icns in Resources */,
 			);
@@ -346,6 +385,15 @@
 			buildActionMask = 2147483647;
 			files = (
 				33CC11132044BFA00003C045 /* MainFlutterWindow.swift in Sources */,
+				29F68635D27B4FE93AB6AD9A /* ComputerUseSocket.swift in Sources */,
+				DE708489EEA33825F1FCADF7 /* CursorCoordinates.swift in Sources */,
+				3A0CE7202B2CCE0083105C42 /* CursorMotionModel.swift in Sources */,
+				B06D3669E5E8CF435F2CAA61 /* CursorWindowAnchor.swift in Sources */,
+				A27694D6F8599150EDC6B462 /* KeyMapping.swift in Sources */,
+				F5632B872E3A7FF4CB1FD1BB /* MacComputerUse.swift in Sources */,
+				BF0CF66226EB57E0FBC1F361 /* SoftwareCursorGlyphRenderer.swift in Sources */,
+				9924FADCD2E1C6944487EDDB /* SoftwareCursorOverlay.swift in Sources */,
+				9DA56F22ABAAC19972186CC9 /* TargetedInput.swift in Sources */,
 				33CC10F12044A3C60003C045 /* AppDelegate.swift in Sources */,
 				335BBD1B22A9A15E00E9071D /* GeneratedPluginRegistrant.swift in Sources */,
 			);

@@ -828,5 +828,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Request approval", "അംഗീകാരം അഭ്യർത്ഥിക്കുക"),
         ("Forever", "എന്നേക്കും"),
         ("Email", ""),
+        ("Local computer use", ""),
+        ("Manage local computer use", ""),
+        ("Local computer use requires macOS 14 or later.", ""),
     ].iter().cloned().collect();
 }

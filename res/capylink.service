@@ -6,11 +6,9 @@ After=systemd-user-sessions.service
 [Service]
 Type=simple
 ExecStart=/usr/bin/capylink --service
-# kill --tray and --server both
-ExecStop=pkill -f "capylink --"
-# below two lines do not work, have to use above one line
-#ExecStop=pkill -f "capylink --tray"
-#ExecStop=pkill -f "capylink --server"
+# Keep the existing cleanup for CapyLink modes outside the service cgroup.
+# Only --computer-use starts with --com and runs independently of the service.
+ExecStop=pkill -f "capylink --([^c]|c([^o]|$)|co([^m]|$)|$)"
 PIDFile=/run/capylink.pid
 KillMode=mixed
 TimeoutStopSec=30

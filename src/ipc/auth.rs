@@ -504,7 +504,7 @@ pub(crate) fn ensure_peer_executable_matches_current_by_pid_opt(
     ensure_peer_executable_matches_current_by_pid(peer_pid, postfix)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[inline]
 pub(crate) fn ensure_peer_executable_matches_current_by_fd(
     fd: RawFd,

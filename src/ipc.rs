@@ -60,6 +60,8 @@ pub(crate) use ipc_auth::log_rejected_windows_ipc_connection;
 use ipc_auth::{active_uid, authorize_service_scoped_ipc_connection};
 #[cfg(target_os = "macos")]
 use ipc_auth::authorize_user_server_process;
+#[cfg(target_os = "macos")]
+pub(crate) use ipc_auth::ensure_peer_executable_matches_current_by_fd;
 #[cfg(windows)]
 use ipc_auth::{
     authorize_windows_main_ipc_connection, is_windows_main_or_service_ipc,
