@@ -15,6 +15,8 @@ pub mod account;
     not(any(target_os = "android", target_os = "ios"))
 ))]
 pub(crate) mod address_book;
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+pub(crate) mod computer_use;
 pub mod downloader;
 pub(crate) mod device_credential;
 mod http_client;

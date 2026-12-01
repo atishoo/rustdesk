@@ -213,6 +213,10 @@ pub fn core_main() -> Option<CoreMainAction> {
         return None;
     }
     if args.is_empty() || crate::common::is_empty_uni_link(&args[0]) {
+        #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+        if !is_root() {
+            crate::hbbs_http::computer_use::main_window_startup();
+        }
         #[cfg(target_os = "macos")]
         {
             crate::platform::macos::try_remove_temp_update_dir(None);

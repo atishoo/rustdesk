@@ -63,6 +63,10 @@ class PlatformFFI {
   void setBindingForTesting(CapylinkImpl binding) => _ffiBind = binding;
 
   F3? _session_get_rgba;
+  void Function(bool)? _setComputerUseMainWindowActive;
+
+  void setComputerUseMainWindowActive(bool active) =>
+      _setComputerUseMainWindowActive?.call(active);
 
   static get localeName => Platform.localeName;
 
@@ -153,6 +157,14 @@ class PlatformFFI {
     debugPrint('initializing FFI $_appType');
     try {
       _session_get_rgba = dylib.lookupFunction<F3Dart, F3>("session_get_rgba");
+      const computerUseWindowSymbol = 'capylink_computer_use_main_window_active';
+      if ((isLinux || isMacOS) &&
+          isMain &&
+          dylib.providesSymbol(computerUseWindowSymbol)) {
+        _setComputerUseMainWindowActive = dylib
+            .lookupFunction<Void Function(Bool), void Function(bool)>(
+                computerUseWindowSymbol);
+      }
       try {
         // SYSTEM user failed
         _dir = (await getApplicationDocumentsDirectory()).path;

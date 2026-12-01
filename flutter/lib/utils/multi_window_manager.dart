@@ -590,6 +590,9 @@ class CapyLinkMultiWindowManager {
   Future<void> registerActiveWindow(int windowId) async {
     _activeWindows.add(windowId);
     _inactiveWindows.remove(windowId);
+    if (windowId == kMainWindowId) {
+      platformFFI.setComputerUseMainWindowActive(true);
+    }
     await _notifyActiveWindow();
   }
 
@@ -603,6 +606,8 @@ class CapyLinkMultiWindowManager {
     _activeWindows.remove(windowId);
     if (windowId != kMainWindowId) {
       _inactiveWindows.add(windowId);
+    } else {
+      platformFFI.setComputerUseMainWindowActive(false);
     }
     await _notifyActiveWindow();
   }

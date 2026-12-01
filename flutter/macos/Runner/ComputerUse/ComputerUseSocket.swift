@@ -8,11 +8,12 @@ enum ComputerUseSocket {
     private static let sessionQueue = DispatchQueue(label: "com.rustdesk.computer-use.session", qos: .userInitiated)
     private static let service = ServiceState()
     private static let requestLimit = 256 * 1024
+    private enum SessionOrigin: Sendable { case local, remote }
     @MainActor private static var listenerRunning = false
     @MainActor private static weak var approvalWindow: NSWindow?
 
     static func requireActiveSession() throws {
-        guard service.canDispatch else { throw ComputerUseFailure.unavailable("The local Computer Use session was closed.") }
+        guard service.canDispatch else { throw ComputerUseFailure.unavailable("The Computer Use session was closed.") }
     }
 
     @MainActor
@@ -166,29 +167,53 @@ enum ComputerUseSocket {
             return
         }
         let processID = peerPID
-        DispatchQueue.main.async {
-            approve(client, processID: processID) { approved in
-                sessionQueue.async {
-                    defer { service.release(client) }
-                    if approved {
-                        serve(client)
-                    } else {
-                        _ = writeResponse(["ok": false, "error": "session_denied: The session was declined or could not be approved. Keep the main RustDesk window open to approve a new session."], to: client)
+        sessionQueue.async {
+            guard let origin = readSessionOrigin(client) else {
+                service.release(client)
+                return
+            }
+            DispatchQueue.main.async {
+                approve(client, processID: processID, origin: origin) { approved in
+                    sessionQueue.async {
+                        defer { service.release(client) }
+                        if approved {
+                            serve(client)
+                        } else {
+                            _ = writeResponse(["ok": false, "error": "session_denied: The session was declined or could not be approved. Keep the main RustDesk window open to approve a new session."], to: client)
+                        }
                     }
                 }
             }
         }
     }
 
-    @MainActor private static func approve(_ client: Int32, processID: pid_t, completion: @escaping (Bool) -> Void) {
+    private static func readSessionOrigin(_ client: Int32) -> SessionOrigin? {
+        var ready = pollfd(fd: client, events: Int16(POLLIN), revents: 0)
+        guard poll(&ready, 1, 5_000) == 1, ready.revents & Int16(POLLIN) != 0 else { return nil }
+        var marker: UInt8 = 0
+        guard recv(client, &marker, 1, 0) == 1 else { return nil }
+        switch marker {
+        case 76: return .local // L
+        case 82: return .remote // R
+        default: return nil
+        }
+    }
+
+    @MainActor private static func approve(_ client: Int32, processID: pid_t, origin: SessionOrigin, completion: @escaping (Bool) -> Void) {
         guard service.owns(client), service.canDispatch, let window = approvalWindow,
               window.isVisible, !window.isMiniaturized, window.attachedSheet == nil else {
             completion(false)
             return
         }
         let alert = NSAlert()
-        alert.messageText = "Allow this local Computer Use session?"
-        alert.informativeText = "The local process with PID \(processID) requests permission to observe and control apps using RustDesk. Allow only if you started this session."
+        switch origin {
+        case .local:
+            alert.messageText = "Allow this local Computer Use session?"
+            alert.informativeText = "The local process with PID \(processID) requests permission to observe and control apps using RustDesk. Allow only if you started this session."
+        case .remote:
+            alert.messageText = "Allow this remote Computer Use session?"
+            alert.informativeText = "A remote caller authorized by your configured server requests permission to view app windows and screenshots and interact with apps on this Mac. Approval is for this caller's current session and ends after two minutes of inactivity. Allow only if you expect this remote session."
+        }
         alert.addButton(withTitle: "Deny")
         alert.addButton(withTitle: "Allow Session")
         let deadline = ProcessInfo.processInfo.systemUptime + 20

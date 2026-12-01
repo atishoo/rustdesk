@@ -21,6 +21,14 @@
 
 namespace {
 
+void SetComputerUseMainWindowActive(bool active) {
+  using SetActive = void (*)(bool);
+  static const auto set_active = reinterpret_cast<SetActive>(GetProcAddress(
+      GetModuleHandleW(L"libcapylink.dll"),
+      "capylink_computer_use_main_window_active"));
+  if (set_active) set_active(active);
+}
+
 // If the window is resized between the creation of the Flutter surface and the
 // present of the first frame - which is what the PowerToys FancyZones option
 // "Move newly created windows to their last known zone" does - the embedder's
@@ -177,6 +185,18 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  if (message == WM_SHOWWINDOW) {
+    SetComputerUseMainWindowActive(wparam != FALSE);
+  } else if (message == WM_WINDOWPOSCHANGED) {
+    const auto* position = reinterpret_cast<const WINDOWPOS*>(lparam);
+    if (position->flags & SWP_HIDEWINDOW) {
+      SetComputerUseMainWindowActive(false);
+    } else if (position->flags & SWP_SHOWWINDOW) {
+      SetComputerUseMainWindowActive(true);
+    }
+  } else if (message == WM_DESTROY) {
+    SetComputerUseMainWindowActive(false);
+  }
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {
     std::optional<LRESULT> result =

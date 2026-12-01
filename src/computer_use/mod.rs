@@ -24,7 +24,7 @@ type Object = Map<String, Value>;
 type Result<T> = std::result::Result<T, String>;
 
 struct Snapshot {
-    id: u64,
+    id: Value,
     observed_at: Instant,
     app: String,
     state: Value,
@@ -33,9 +33,33 @@ struct Snapshot {
 
 #[derive(Default)]
 struct Session {
+    remote: bool,
     sequence: u64,
     snapshot: Option<Snapshot>,
     backend: bridge::Backend,
+}
+
+pub(crate) struct RemoteSession(Session);
+
+impl Default for RemoteSession {
+    fn default() -> Self {
+        Self(Session {
+            remote: true,
+            backend: bridge::Backend::remote(),
+            ..Session::default()
+        })
+    }
+}
+
+impl RemoteSession {
+    pub(crate) fn end(&mut self) -> Result<()> {
+        self.0.snapshot = None;
+        self.0.backend.end_session()
+    }
+}
+
+pub(crate) fn handle_remote_request(session: &mut RemoteSession, request: Value) -> Option<Value> {
+    session.0.handle_value(request)
 }
 
 pub(super) fn run_cli_if_requested() {
@@ -53,7 +77,31 @@ pub(super) fn run_cli_if_requested() {
 }
 
 fn run() -> io::Result<()> {
-    if std::env::args_os().nth(2).as_deref() == Some(std::ffi::OsStr::new("--license")) {
+    let option = std::env::args_os().nth(2);
+    let option = option.as_deref().and_then(std::ffi::OsStr::to_str);
+    if matches!(
+        option,
+        Some("--device-identity" | "--enable-remote" | "--disable-remote")
+    ) {
+        if crate::platform::is_root() {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "Configure remote Computer Use from the signed-in desktop user's account.",
+            ));
+        }
+        #[cfg(windows)]
+        if crate::platform::windows::is_elevated(None).map_err(io::Error::other)? {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "Configure remote Computer Use from the signed-in desktop user's account.",
+            ));
+        }
+    }
+    if matches!(option, Some("--enable-remote" | "--disable-remote")) {
+        crate::load_custom_client();
+        return crate::hbbs_http::computer_use::set_enabled(option == Some("--enable-remote"));
+    }
+    if matches!(option, Some("--license" | "--device-identity")) {
         #[cfg(windows)]
         {
             use std::os::windows::io::AsRawHandle;
@@ -66,7 +114,31 @@ fn run() -> io::Result<()> {
             }
         }
         let mut output = io::stdout().lock();
-        output.write_all(include_bytes!("OpenComputerUse-LICENSE.txt"))?;
+        if option == Some("--license") {
+            output.write_all(include_bytes!("OpenComputerUse-LICENSE.txt"))?;
+        } else {
+            crate::load_custom_client();
+            #[cfg(windows)]
+            let id = crate::ipc::get_id();
+            #[cfg(not(windows))]
+            let id = hbb_common::config::Config::get_id();
+            let (_, key) =
+                hbb_common::config::Config::get_existing_key_pair().ok_or_else(|| {
+                    io::Error::new(
+                        io::ErrorKind::NotFound,
+                        "Enable remote Computer Use and reopen Capylink to initialize the desktop key.",
+                    )
+                })?;
+            writeln!(
+                output,
+                "{}",
+                json!({
+                    "device-id": id,
+                    "device-uuid": crate::encode64(hbb_common::get_uuid()),
+                    "public-key": crate::encode64(key),
+                })
+            )?;
+        }
         return output.flush();
     }
     #[cfg(windows)]
@@ -114,11 +186,24 @@ fn serve_stdio(mut input: impl BufRead, mut output: impl Write) -> io::Result<()
 }
 
 impl Session {
+    fn next_snapshot_id(&mut self) -> Value {
+        if self.remote {
+            json!(uuid::Uuid::new_v4().to_string())
+        } else {
+            self.sequence += 1;
+            json!(self.sequence)
+        }
+    }
+
     fn handle(&mut self, line: &[u8]) -> Option<Value> {
         let request: Value = match serde_json::from_slice(line) {
             Ok(value) => value,
             Err(_) => return Some(rpc_error(Value::Null, -32700, "Parse error")),
         };
+        self.handle_value(request)
+    }
+
+    fn handle_value(&mut self, request: Value) -> Option<Value> {
         let id = request.get("id").cloned();
         let method = request["method"].as_str();
         if request["jsonrpc"] != "2.0"
@@ -165,13 +250,13 @@ impl Session {
                     "serverInfo": {"name": "rustdesk-computer-use", "version": "0.1.0"}})
             }
             "ping" => json!({}),
-            "tools/list" => json!({"tools": tool_definitions()}),
+            "tools/list" => json!({"tools": tool_definitions(self.remote)}),
             "tools/call" => {
                 let params = &request["params"];
                 let Some(name) = params["name"].as_str() else {
                     return Some(rpc_error(id, -32602, "Expected a tool name"));
                 };
-                let definitions = tool_definitions();
+                let definitions = tool_definitions(self.remote);
                 let Some(tool) = definitions.iter().find(|tool| tool["name"] == name) else {
                     return Some(rpc_error(id, -32602, &format!("Unknown tool: {name}")));
                 };
@@ -263,12 +348,12 @@ impl Session {
                     json!("No usable window screenshot."),
                 );
             }
-            self.sequence += 1;
-            state.insert("snapshot_id".into(), json!(self.sequence));
+            let id = self.next_snapshot_id();
+            state.insert("snapshot_id".into(), id.clone());
             let state = Value::Object(state);
             let text = render_snapshot(&state);
             self.snapshot = Some(Snapshot {
-                id: self.sequence,
+                id,
                 observed_at: Instant::now(),
                 app: app.into(),
                 state,
@@ -283,8 +368,14 @@ impl Session {
             .snapshot
             .as_ref()
             .filter(|snapshot| {
-                args.get("snapshot_id").and_then(unsigned_integer) == Some(snapshot.id)
-                    && snapshot.observed_at.elapsed() < SNAPSHOT_TTL
+                snapshot.observed_at.elapsed() < SNAPSHOT_TTL
+                    && args.get("snapshot_id").is_some_and(|id| {
+                        if self.remote {
+                            id == &snapshot.id
+                        } else {
+                            unsigned_integer(id) == snapshot.id.as_u64()
+                        }
+                    })
             })
             .ok_or("Call get_app_state and use its current snapshot_id before acting.")?;
         let request = snapshot.action(name, args)?;
@@ -598,7 +689,7 @@ fn tool_error(message: &str) -> Value {
     json!({"content": [{"type": "text", "text": message}], "isError": true})
 }
 
-fn tool_definitions() -> Vec<Value> {
+fn tool_definitions(remote: bool) -> Vec<Value> {
     let macos = cfg!(target_os = "macos");
     let linux = cfg!(target_os = "linux");
     fn schema(name: &str, description: &str, properties: Object, required: &[&str]) -> Value {
@@ -700,7 +791,8 @@ fn tool_definitions() -> Vec<Value> {
                 property["maxLength"] = json!(TEXT_LIMIT);
             }
         }
-        properties.insert("snapshot_id".into(), json!({"type": "integer"}));
+        let id_type = if remote { "string" } else { "integer" };
+        properties.insert("snapshot_id".into(), json!({"type": id_type}));
         let required = std::iter::once("snapshot_id")
             .chain(mandatory.iter().copied())
             .collect::<Vec<_>>();
@@ -791,6 +883,42 @@ mod tests {
     }
 
     #[test]
+    fn remote_session_handles_mcp_requests_without_stdio() {
+        let mut session = RemoteSession::default();
+        let response = handle_remote_request(
+            &mut session,
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"remote","version":"1"}}}),
+        ).unwrap();
+        assert_eq!(response["jsonrpc"], "2.0");
+        assert_eq!(response["id"], 1);
+        assert_eq!(response["result"]["protocolVersion"], "2025-11-25");
+        let notification = json!({"jsonrpc":"2.0","method":"notifications/initialized"});
+        assert_eq!(handle_remote_request(&mut session, notification), None);
+    }
+
+    #[test]
+    fn remote_action_rejects_snapshot_from_a_replaced_session() {
+        let old_id = RemoteSession::default().0.next_snapshot_id();
+        let mut current = RemoteSession::default();
+        current.0.snapshot = Some(Snapshot {
+            id: current.0.next_snapshot_id(),
+            observed_at: Instant::now(),
+            app: "Example".into(),
+            state: json!({}),
+            image_size: None,
+        });
+        let response = handle_remote_request(&mut current, json!({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": "click", "arguments": {"element_index": 0, "snapshot_id": old_id}}
+        })).unwrap();
+        assert_eq!(response["result"]["isError"], true);
+        assert_eq!(
+            response["result"]["content"][0]["text"],
+            "Call get_app_state and use its current snapshot_id before acting."
+        );
+    }
+
+    #[test]
     fn refuses_input_without_a_current_snapshot() {
         let mut session = Session::default();
         let result = session.handle(br#"{"jsonrpc":"2.0","method":"tools/call","id":7,"params":{"name":"click","arguments":{"snapshot_id":1,"element_index":0}}}"#).unwrap();
@@ -816,7 +944,7 @@ mod tests {
     fn rejected_requests_preserve_the_observation_until_the_turn_ends() {
         let mut session = Session {
             snapshot: Some(Snapshot {
-                id: 1,
+                id: json!(1),
                 observed_at: Instant::now(),
                 app: "Example".into(),
                 state: json!({"app": {"pid": 1}, "elements": []}),
@@ -957,7 +1085,7 @@ mod tests {
     #[test]
     fn scales_and_pins_actions_to_the_observed_window() {
         let snapshot = Snapshot {
-            id: 1,
+            id: json!(1),
             observed_at: Instant::now(),
             app: "Example".to_owned(),
             state: json!({"app": {"pid": 5}, "windowHandle": 132, "windowBounds": {"width": 400, "height": 200},

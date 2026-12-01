@@ -28,11 +28,21 @@ use std::{
 pub(super) struct Backend {
     #[cfg(target_os = "macos")]
     connection: Option<UnixStream>,
+    #[cfg(target_os = "macos")]
+    remote: bool,
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     cursor: super::cursor::Cursor,
 }
 
 impl Backend {
+    pub(super) fn remote() -> Self {
+        Self {
+            #[cfg(target_os = "macos")]
+            remote: true,
+            ..Self::default()
+        }
+    }
+
     pub(super) fn perform(&mut self, request: Value) -> Result<Value> {
         #[cfg(target_os = "macos")]
         let outcome = self.call_macos(&request);
@@ -87,7 +97,7 @@ impl Backend {
         let reused = self.connection.is_some();
         let mut stream = match self.connection.take() {
             Some(stream) => stream,
-            None => connect_to_rustdesk()?,
+            None => connect_to_rustdesk(self.remote)?,
         };
         let response = match send_macos_request(&mut stream, &frame) {
             Err(error)
@@ -102,7 +112,7 @@ impl Backend {
                             | ErrorKind::UnexpectedEof
                     ) =>
             {
-                stream = connect_to_rustdesk()?;
+                stream = connect_to_rustdesk(self.remote)?;
                 send_macos_request(&mut stream, &frame)
             }
             response => response,
@@ -140,7 +150,7 @@ fn finish_macos_session(mut stream: UnixStream) -> std::io::Result<()> {
 }
 
 #[cfg(target_os = "macos")]
-fn connect_to_rustdesk() -> Result<UnixStream> {
+fn connect_to_rustdesk(remote: bool) -> Result<UnixStream> {
     extern "C" {
         fn geteuid() -> u32;
         fn getpeereid(fd: i32, uid: *mut u32, gid: *mut u32) -> i32;
@@ -189,6 +199,7 @@ fn connect_to_rustdesk() -> Result<UnixStream> {
     stream
         .set_write_timeout(Some(Duration::from_secs(10)))
         .map_err(|error| error.to_string())?;
+    let origin = stream.write_all(if remote { b"R" } else { b"L" });
     let approval = read_macos_response(&mut stream)
         .map_err(|error| format!("Could not open a Computer Use session: {error}"))?;
     if approval["ok"] != true {
@@ -197,6 +208,7 @@ fn connect_to_rustdesk() -> Result<UnixStream> {
             .unwrap_or("Computer Use session was not approved.")
             .to_owned());
     }
+    origin.map_err(|error| format!("Could not identify the Computer Use session: {error}"))?;
     Ok(stream)
 }
 
@@ -242,6 +254,7 @@ fn macos_action_without_response_is_unverified() {
     });
     let mut backend = Backend {
         connection: Some(client),
+        ..Backend::default()
     };
     let error = backend
         .perform(serde_json::json!({"tool": "click"}))
