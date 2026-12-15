@@ -533,7 +533,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Open in new window", "Malfermi en nova fenestro"),
         ("Show displays as individual windows", "Montri ekranojn kiel apartajn fenestrojn"),
         ("Use all my displays for the remote session", "Uzi ĉiujn miajn ekranojn por la fora sesio"),
-        ("selinux_tip", "SELinux estas ebligita sur via aparato, kio povas malhelpi capylink funkcii ĝuste kiel kontrolata flanko."),
         ("Change view", "Ŝanĝi rigardon"),
         ("Big tiles", "Grandaj kaheloj"),
         ("Small tiles", "Malgrandaj kaheloj"),
@@ -831,5 +830,14 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Local computer use", ""),
         ("Manage local computer use", ""),
         ("Local computer use requires macOS 14 or later.", ""),
+        ("username-login-disabled-oidc-unavailable", "Ensaluto per uzantnomo kaj pasvorto estas malŝaltita, kaj neniuj OIDC-ensalutmetodoj estas disponeblaj."),
+        ("Use DRM screen capture", "Uzi DRM-ekrankapton"),
+        ("drm-capture-tip", "Kaptas la ekranon rekte de la grafika karto per la servo de capylink, sen la peto de Wayland pri ekrankundivido, ankaŭ ĉe la ensaluta ekrano. Eble ne funkcias sur ĉiu aparato; se konektoj ankoraŭ petas kundividi la ekranon, malŝaltu ĉi tion aŭ uzu X11. Ŝanĝo malkonektas la nunajn seancojn."),
+        ("wayland-drm-tip", "Por senĉeesta aliro ĉe Wayland, provu DRM-ekrankapton, aŭ uzu X11 se ĝi ne funkcias."),
+        ("login-wayland-drm-tip", "Por aliri la ensalutan ekranon de Wayland, provu DRM-ekrankapton aŭ ŝanĝu ĝin al X11."),
+        ("Keyboard mode", "Klavara reĝimo"),
+        ("Enable Unicode input", "Ebligi Unicode-enigon"),
+        ("unicode-input-tip", "Kapti Unicode-tekston senditan de iloj kiel KeePassXC Auto-Type. Postulas enigfonton 1."),
+        ("Remote terminal access requires an active desktop session", "Fora aliro al la terminalo postulas aktivan labortablan seancon"),
     ].iter().cloned().collect();
 }

@@ -145,7 +145,7 @@ target/release/capylink
 
 ## ファイル構造
 
-- **[libs/hbb_common](https://github.com/atishoo/rustdesk/tree/ultrapro/libs/hbb_common)**: ビデオコーデック、設定、tcp/udpラッパー、protobuf、ファイル転送に利用されるfs関数やその他のユーティリティ関数
+- **[libs/hbb_common](https://github.com/atishoo/rustdesk_hbb_common/tree/ultrapro)**: ビデオコーデック、設定、tcp/udpラッパー、protobuf、ファイル転送に利用されるfs関数やその他のユーティリティ関数
 - **[libs/scrap](https://github.com/atishoo/rustdesk/tree/ultrapro/libs/scrap)**: スクリーンキャプチャ
 - **[libs/enigo](https://github.com/atishoo/rustdesk/tree/ultrapro/libs/enigo)**: プラットフォーム固有のキーボード/マウス操作
 - **[libs/clipboard](https://github.com/atishoo/rustdesk/tree/ultrapro/libs/clipboard)**: Windows、Linux、macOS向けのファイルのコピーと貼り付けの実装

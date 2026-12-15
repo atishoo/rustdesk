@@ -124,7 +124,7 @@ Bonvolu certigi, ke vi plenumas tiujn komandojn el la radiko de la deponejo capy
 
 ## Dosierstrukturo
 
-- **[libs/hbb_common](https://github.com/atishoo/rustdesk/tree/ultrapro/libs/hbb_common)**: videa kodeko, agordado, kovrilo tcp/udp, protobuf, funkcioj fs por dosiertransigo, kaj aliaj utilaĵaj funkcioj
+- **[libs/hbb_common](https://github.com/atishoo/rustdesk_hbb_common/tree/ultrapro)**: videa kodeko, agordado, kovrilo tcp/udp, protobuf, funkcioj fs por dosiertransigo, kaj aliaj utilaĵaj funkcioj
 - **[libs/scrap](https://github.com/atishoo/rustdesk/tree/ultrapro/libs/scrap)**: ekrankaptado
 - **[libs/enigo](https://github.com/atishoo/rustdesk/tree/ultrapro/libs/enigo)**: operaciumspecifa kontrolo de klavaro/muso
 - **[src/ui](https://github.com/atishoo/rustdesk/tree/ultrapro/src/ui)**: interfaco

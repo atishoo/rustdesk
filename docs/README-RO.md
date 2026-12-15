@@ -145,7 +145,7 @@ Asigură-te că rulezi aceste comenzi din rădăcina repository-ului capylink, a
 
 ## Structura fișierelor
 
-- **[libs/hbb_common](https://github.com/atishoo/rustdesk/tree/ultrapro/libs/hbb_common)**: codec video, config, wrapper tcp/udp, protobuf, funcții fs pentru transfer de fișiere și alte funcții utilitare
+- **[libs/hbb_common](https://github.com/atishoo/rustdesk_hbb_common/tree/ultrapro)**: codec video, config, wrapper tcp/udp, protobuf, funcții fs pentru transfer de fișiere și alte funcții utilitare
 - **[libs/scrap](https://github.com/atishoo/rustdesk/tree/ultrapro/libs/scrap)**: capturare ecran
 - **[libs/enigo](https://github.com/atishoo/rustdesk/tree/ultrapro/libs/enigo)**: control tastatură/mouse specific platformei
 - **[libs/clipboard](https://github.com/atishoo/rustdesk/tree/ultrapro/libs/clipboard)**: implementare copy/paste pentru fișiere pentru Windows, Linux, macOS.

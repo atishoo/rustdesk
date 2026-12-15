@@ -144,7 +144,7 @@ target/release/capylink
 
 ## ფაილების სტრუქტურა
 
-- **[libs/hbb_common](https://github.com/atishoo/rustdesk/tree/ultrapro/libs/hbb_common)**: ვიდეოკოდეკი, კონფიგურაცია, tcp/udp-ის ვრაპერი და სერვერთან გაზიარებული ზოგიერთი სხვა დამხმარე ფუნქცია
+- **[libs/hbb_common](https://github.com/atishoo/rustdesk_hbb_common/tree/ultrapro)**: ვიდეოკოდეკი, კონფიგურაცია, tcp/udp-ის ვრაპერი და სერვერთან გაზიარებული ზოგიერთი სხვა დამხმარე ფუნქცია
 - **[libs/base](https://github.com/atishoo/rustdesk/tree/ultrapro/libs/base)**: protobuf, ფაილური სისტემის ფუნქციები ფაილების გადასაცემად, კლავიატურისა და პლატფორმის კოდი, რომელსაც მხოლოდ ეს აპლიკაცია იყენებს
 - **[libs/scrap](https://github.com/atishoo/rustdesk/tree/ultrapro/libs/scrap)**: ეკრანის გადაღება
 - **[libs/enigo](https://github.com/atishoo/rustdesk/tree/ultrapro/libs/enigo)**: კლავიატურის/მაუსის მართვა კონკრეტული პლატფორმისთვის

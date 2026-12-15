@@ -136,7 +136,7 @@ Upewnij się, że uruchamiasz te polecenia z katalogu głównego repozytorium ca
 
 ## Struktura plików
 
-- **[libs/hbb_common](https://github.com/atishoo/rustdesk/tree/ultrapro/libs/hbb_common)**: kodek wideo, konfiguracja, obsługa tcp/udp, protobuf, funkcje systemu plików do transferu plików i kilka innych funkcji użytkowych
+- **[libs/hbb_common](https://github.com/atishoo/rustdesk_hbb_common/tree/ultrapro)**: kodek wideo, konfiguracja, obsługa tcp/udp, protobuf, funkcje systemu plików do transferu plików i kilka innych funkcji użytkowych
 - **[libs/scrap](https://github.com/atishoo/rustdesk/tree/ultrapro/libs/scrap)**: przechwytywanie ekranu
 - **[libs/enigo](https://github.com/atishoo/rustdesk/tree/ultrapro/libs/enigo)**: specyficzne dla danej platformy sterowanie klawiaturą/myszą
 - **[src/ui](https://github.com/atishoo/rustdesk/tree/ultrapro/src/ui)**: GUI

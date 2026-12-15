@@ -124,7 +124,7 @@ Varmista, että suoritat näitä komentoja capylinktop-tietovaraston juurihakemi
 
 ## Tiedostorakenne
 
-- **[libs/hbb_common](https://github.com/atishoo/rustdesk/tree/ultrapro/libs/hbb_common)**: video codec, config, tcp/udp wrapper, protobuf, fs-funktiot tiedostosiirtoon, ja jotkut muut apuohjelmafunktiot
+- **[libs/hbb_common](https://github.com/atishoo/rustdesk_hbb_common/tree/ultrapro)**: video codec, config, tcp/udp wrapper, protobuf, fs-funktiot tiedostosiirtoon, ja jotkut muut apuohjelmafunktiot
 - **[libs/scrap](https://github.com/atishoo/rustdesk/tree/ultrapro/libs/scrap)**: näyttökaappaukset
 - **[libs/enigo](https://github.com/atishoo/rustdesk/tree/ultrapro/libs/enigo)**: platform specific keyboard/mouse control
 - **[src/ui](https://github.com/atishoo/rustdesk/tree/ultrapro/src/ui)**: Graafinen käyttöliittymä

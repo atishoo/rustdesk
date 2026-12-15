@@ -60,6 +60,7 @@ flutter/web/
 /third_party/libdrmtap/
 # Local git worktrees
 .worktrees/
+flutter/*.sh
 
 !/res/capylink-banner.svg
 

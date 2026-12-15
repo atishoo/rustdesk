@@ -124,7 +124,7 @@ capylink റിപ്പോസിറ്ററിയുടെ റൂട്ടി�
 
 ## ഫയൽ ഘടന
 
-- **[libs/hbb_common](https://github.com/atishoo/rustdesk/tree/ultrapro/libs/hbb_common)**: video codec, config, tcp/udp wrapper, protobuf, fs functions for file transfer, and some other utility functions
+- **[libs/hbb_common](https://github.com/atishoo/rustdesk_hbb_common/tree/ultrapro)**: video codec, config, tcp/udp wrapper, protobuf, fs functions for file transfer, and some other utility functions
 - **[libs/scrap](https://github.com/atishoo/rustdesk/tree/ultrapro/libs/scrap)**: screen capture
 - **[libs/enigo](https://github.com/atishoo/rustdesk/tree/ultrapro/libs/enigo)**: platform specific keyboard/mouse control
 - **[src/ui](https://github.com/atishoo/rustdesk/tree/ultrapro/src/ui)**: GUI

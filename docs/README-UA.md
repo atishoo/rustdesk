@@ -144,7 +144,7 @@ target/release/capylink
 
 ## Структура файлів
 
-- **[libs/hbb_common](https://github.com/atishoo/rustdesk/tree/ultrapro/libs/hbb_common)**: відеокодек, конфігурація, обгортка tcp/udp та інші допоміжні функції, спільні із сервером
+- **[libs/hbb_common](https://github.com/atishoo/rustdesk_hbb_common/tree/ultrapro)**: відеокодек, конфігурація, обгортка tcp/udp та інші допоміжні функції, спільні із сервером
 - **[libs/base](https://github.com/atishoo/rustdesk/tree/ultrapro/libs/base)**: protobuf, функції файлової системи для передавання файлів, код клавіатури та платформоспецифічний код, що використовуються лише цим застосунком
 - **[libs/scrap](https://github.com/atishoo/rustdesk/tree/ultrapro/libs/scrap)**: захоплення екрана
 - **[libs/enigo](https://github.com/atishoo/rustdesk/tree/ultrapro/libs/enigo)**: платформоспецифічне керування клавіатурою та мишею

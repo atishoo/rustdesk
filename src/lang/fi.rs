@@ -533,7 +533,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Open in new window", "Avaa uudessa ikkunassa"),
         ("Show displays as individual windows", "Näytä näytöt erillisinä ikkunoina"),
         ("Use all my displays for the remote session", "Käytä kaikkia näyttöjä etäistunnossa"),
-        ("selinux_tip", "SELinux saattaa estää etäyhteyden toiminnan. Tarkista asetukset."),
         ("Change view", "Vaihda näkymä"),
         ("Big tiles", "Suuret ruudut"),
         ("Small tiles", "Pienet ruudut"),
@@ -831,5 +830,14 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Local computer use", ""),
         ("Manage local computer use", ""),
         ("Local computer use requires macOS 14 or later.", ""),
+        ("username-login-disabled-oidc-unavailable", "Kirjautuminen käyttäjätunnuksella ja salasanalla on poistettu käytöstä, eikä OIDC-kirjautumistapoja ole saatavilla."),
+        ("Use DRM screen capture", "Käytä DRM-näytönkaappausta"),
+        ("drm-capture-tip", "Kaappaa näytön suoraan näytönohjaimelta capylink-palvelun kautta ilman Waylandin näytön jakamisen kehotetta, myös kirjautumisnäytössä. Ei välttämättä toimi kaikilla laitteilla; jos yhteydet pyytävät yhä näytön jakamista, poista tämä käytöstä tai käytä X11:tä. Muutos katkaisee nykyiset istunnot."),
+        ("wayland-drm-tip", "Kokeile valvomattomaan käyttöön Waylandissa DRM-näytönkaappausta, tai käytä X11:tä, jos se ei toimi."),
+        ("login-wayland-drm-tip", "Kokeile Waylandin kirjautumisnäyttöön DRM-näytönkaappausta tai vaihda se X11:een."),
+        ("Keyboard mode", "Näppäimistötila"),
+        ("Enable Unicode input", "Ota Unicode-syöte käyttöön"),
+        ("unicode-input-tip", "Sieppaa työkalujen (esimerkiksi KeePassXC Auto-Type) lähettämää Unicode-tekstiä. Vaatii syötelähteen 1."),
+        ("Remote terminal access requires an active desktop session", "Päätteen etäkäyttö edellyttää aktiivista työpöytäistuntoa"),
     ].iter().cloned().collect();
 }

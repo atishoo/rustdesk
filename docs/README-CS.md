@@ -130,7 +130,7 @@ Ujistěte se, že tyto příkazy spouštíte z kořenového adresáře capylink,
 
 ## Struktura souborů
 
-- **[libs/hbb_common](https://github.com/atishoo/rustdesk/tree/ultrapro/libs/hbb_common)**: kodek videa, nastavení, obalovaní tcp/udp, vyrovnávací paměť protokolu, funkce souborového systému pro přenos souborů a pár dalších podpůrných funkcí
+- **[libs/hbb_common](https://github.com/atishoo/rustdesk_hbb_common/tree/ultrapro)**: kodek videa, nastavení, obalovaní tcp/udp, vyrovnávací paměť protokolu, funkce souborového systému pro přenos souborů a pár dalších podpůrných funkcí
 - **[libs/scrap](https://github.com/atishoo/rustdesk/tree/ultrapro/libs/scrap)**: zachytávání obsahu obrazovky
 - **[libs/enigo](https://github.com/atishoo/rustdesk/tree/ultrapro/libs/enigo)**: ovládání klávesnice/myši pro jednotlivé platformy
 - **[src/ui](https://github.com/atishoo/rustdesk/tree/ultrapro/src/ui)**: grafické uživatelské rozhraní
