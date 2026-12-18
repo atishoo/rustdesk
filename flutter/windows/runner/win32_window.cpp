@@ -1,7 +1,6 @@
 #include "win32_window.h"
 
 #include <flutter_windows.h>
-#include <shobjidl_core.h>
 
 #include "resource.h"
 
@@ -160,8 +159,9 @@ Win32Window::~Win32Window() {
 
 bool Win32Window::CreateAndShow(const std::wstring& title,
                                 const Point& origin,
-                                const Size& size, bool showOnTaskBar) {
+                                const Size& size, bool startInactive) {
   Destroy();
+  start_inactive_ = startInactive;
 
   const wchar_t* window_class =
       WindowClassRegistrar::GetInstance()->GetWindowClass();
@@ -180,19 +180,6 @@ bool Win32Window::CreateAndShow(const std::wstring& title,
 
   if (!window) {
     return false;
-  }
-
-  if (!showOnTaskBar) {
-    // hide from taskbar
-    HRESULT hr;
-    ITaskbarList* pTaskbarList;
-    hr = CoCreateInstance(CLSID_TaskbarList, NULL, CLSCTX_INPROC_SERVER,IID_ITaskbarList,(void**)&pTaskbarList);
-    if (FAILED(hr)) {
-        return false;
-    }
-    hr = pTaskbarList->HrInit();
-    hr = pTaskbarList->DeleteTab(window);
-    hr = pTaskbarList->Release();
   }
 
   return OnCreate();
@@ -244,6 +231,15 @@ Win32Window::MessageHandler(HWND hwnd,
                             WPARAM const wparam,
                             LPARAM const lparam) noexcept {
   switch (message) {
+    case WM_WINDOWPOSCHANGING: {
+      // Initial placement and resizing for chat must not take keyboard focus.
+      auto* position = reinterpret_cast<WINDOWPOS*>(lparam);
+      if (start_inactive_ &&
+          (!IsWindowVisible(hwnd) || !(position->flags & SWP_NOSIZE))) {
+        position->flags |= SWP_NOACTIVATE;
+      }
+      break;
+    }
     case WM_DESTROY:
       window_handle_ = nullptr;
       Destroy();
@@ -307,7 +303,9 @@ void Win32Window::SetChildContent(HWND content) {
   MoveWindow(content, frame.left, frame.top, frame.right - frame.left,
              frame.bottom - frame.top, true);
 
-  SetFocus(child_content_);
+  if (!start_inactive_) {
+    SetFocus(child_content_);
+  }
 }
 
 RECT Win32Window::GetClientArea() {

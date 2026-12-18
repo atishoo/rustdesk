@@ -16,8 +16,10 @@ import 'package:flutter_hbb/desktop/screen/desktop_port_forward_screen.dart';
 import 'package:flutter_hbb/desktop/screen/desktop_remote_screen.dart';
 import 'package:flutter_hbb/desktop/screen/desktop_terminal_screen.dart';
 import 'package:flutter_hbb/desktop/widgets/refresh_wrapper.dart';
+import 'package:flutter_hbb/desktop/widgets/windows_cm_window_position.dart';
 import 'package:flutter_hbb/models/state_model.dart';
 import 'package:flutter_hbb/utils/multi_window_manager.dart';
+import 'package:flutter_hbb/utils/platform_channel.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:get/get.dart';
 import 'package:provider/provider.dart';
@@ -283,69 +285,79 @@ void runMultiWindow(
 
 void runConnectionManagerScreen() async {
   await initEnv(kAppTypeConnectionManager);
+  gFFI.chatModel.isConnManager = true;
+  await windowManager.setPreventClose(true);
+  // Chat and file events cannot be recovered from the client snapshot.
+  gFFI.ffiModel.updateEventListener(gFFI.sessionId, '');
+  await bind.cmInit();
   _runApp(
     '',
     const DesktopServerPage(),
     MyTheme.currentThemeMode(),
   );
-  final hide = await bind.cmGetConfig(name: "hide_cm") == 'true';
-  gFFI.serverModel.hideCm = hide;
-  if (hide) {
-    await hideCmWindow(isStartup: true);
-  } else {
-    await showCmWindow(isStartup: true);
-  }
-  setResizable(false);
+  await prepareCmWindow();
   // Start the uni links handler and redirect links to Native, not for Flutter.
   listenUniLinks(handleByFlutter: false);
 }
 
-bool _isCmReadyToShow = false;
+final cmWindowReady = Completer<void>();
+const _chatBubbleSize = Size(340, 280);
 
-showCmWindow({bool isStartup = false}) async {
-  if (isStartup) {
-    WindowOptions windowOptions = getHiddenTitleBarWindowOptions(
-        size: kConnectionManagerWindowSizeClosedChat, alwaysOnTop: true);
-    await windowManager.waitUntilReadyToShow(windowOptions, null);
-    bind.mainHideDock();
-    await Future.wait([
-      windowManager.show(),
-      windowManager.focus(),
-      windowManager.setOpacity(1)
-    ]);
-    // ensure initial window size to be changed
-    await windowManager.setSizeAlignment(
-        kConnectionManagerWindowSizeClosedChat, Alignment.topRight);
-    _isCmReadyToShow = true;
-  } else if (_isCmReadyToShow) {
-    if (await windowManager.getOpacity() != 1) {
-      await windowManager.setOpacity(1);
-      await windowManager.focus();
-      await windowManager.minimize(); //needed
-      await windowManager.setSizeAlignment(
-          kConnectionManagerWindowSizeClosedChat, Alignment.topRight);
-      windowOnTop(null);
+Future<void> prepareCmWindow() async {
+  try {
+    final options = getHiddenTitleBarWindowOptions(
+        size: _chatBubbleSize, alwaysOnTop: true);
+    await windowManager.waitUntilReadyToShow(options, null);
+    await windowManager.setSizeAlignment(_chatBubbleSize, Alignment.topRight);
+    setResizable(false);
+    await windowManager
+        .setTitle("${getWindowName()} - ${translate('Incoming connection')}");
+    if (isWindows) {
+      await RdPlatformChannel.instance.showMinimizedInactive();
+    } else {
+      await windowManager.minimize();
     }
+  } finally {
+    await windowManager.setOpacity(1);
+    cmWindowReady.complete();
   }
 }
 
-hideCmWindow({bool isStartup = false}) async {
-  if (isStartup) {
-    WindowOptions windowOptions = getHiddenTitleBarWindowOptions(
-        size: kConnectionManagerWindowSizeClosedChat);
-    windowManager.setOpacity(0);
-    await windowManager.waitUntilReadyToShow(windowOptions, null);
-    bind.mainHideDock();
+Future<void> showCmWindow() async {
+  await cmWindowReady.future;
+  final server = gFFI.serverModel;
+  final request = server.pendingRequest;
+  final bubble = server.bubbleClient;
+  if (request == null && bubble == null) return;
+  final size = request == null
+      ? _chatBubbleSize
+      : kConnectionManagerWindowSizeClosedChat;
+  if (isWindows) {
+    await setWindowsCmWindowBounds(size);
+  } else {
+    await windowManager.setSizeAlignment(size, Alignment.topRight);
+  }
+  final minimized = await windowManager.isMinimized();
+  if (request != server.pendingRequest ||
+      (request == null && bubble != server.bubbleClient)) {
+    return;
+  }
+  // On Windows the plugin's restore and show both request activation.
+  if (isWindows && request == null) {
+    await RdPlatformChannel.instance.showChatBubbleInactive();
+  } else if (minimized) {
+    await windowManager.restore();
+  }
+  if (server.pendingRequest == null && server.bubbleClient == null) {
     await windowManager.minimize();
-    await windowManager.hide();
-    _isCmReadyToShow = true;
-  } else if (_isCmReadyToShow) {
-    if (await windowManager.getOpacity() != 0) {
-      await windowManager.setOpacity(0);
-      bind.mainHideDock();
-      await windowManager.minimize();
-      await windowManager.hide();
-    }
+    return;
+  }
+  // On macOS show() activates the entire application even with inactive set.
+  if (request != null || isLinux) {
+    await windowManager.show(inactive: request == null);
+  }
+  if (request != null && request == server.pendingRequest) {
+    await windowManager.focus();
   }
 }
 
@@ -553,6 +565,12 @@ Widget _keepScaleBuilder(BuildContext context, Widget? child) {
 }
 
 _registerEventHandler() {
+  if (isDesktop &&
+      (desktopType == DesktopType.main || desktopType == DesktopType.cm)) {
+    platformFFI.registerEventHandler('cm-panel', 'cm-panel', (evt) async {
+      gFFI.serverModel.handlePanelEvent(evt['value']);
+    });
+  }
   if (isDesktop && desktopType != DesktopType.main) {
     platformFFI.registerEventHandler('theme', 'theme', (evt) async {
       String? dark = evt['dark'];

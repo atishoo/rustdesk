@@ -856,6 +856,10 @@ pub async fn start_ipc<T: InvokeUiCM>(cm: ConnectionManager<T>) {
     }
     match ipc::new_listener("_cm").await {
         Ok(mut incoming) => {
+            #[cfg(feature = "flutter")]
+            if crate::common::is_cm() {
+                tokio::spawn(ipc::cm_panel::listen());
+            }
             while let Some(result) = incoming.next().await {
                 match result {
                     Ok(stream) => {

@@ -1901,6 +1901,10 @@ pub fn start_global_event_stream(s: StreamSink<String>, app_type: String) -> Res
 
 pub fn stop_global_event_stream(app_type: String) {
     let _ = GLOBAL_EVENT_STREAM.write().unwrap().remove(&app_type);
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    if app_type == APP_TYPE_MAIN || app_type == APP_TYPE_CM {
+        crate::ipc::cm_panel::close(&app_type, None);
+    }
     if app_type == APP_TYPE_MAIN {
         crate::hbbs_http::device_credential::CHANGED.notify_one();
     }
@@ -2556,6 +2560,10 @@ pub(super) mod async_tasks {
         let _ = RUNNER.lock().unwrap().take();
     }
 
+    pub fn runner_handle() -> Option<tokio::runtime::Handle> {
+        Some(RUNNER.lock().unwrap().as_ref()?.0.clone())
+    }
+
     #[cfg(not(target_os = "ios"))]
     pub fn start_device_credential_sync() {
         static STARTED: std::sync::Once = std::sync::Once::new();
@@ -2573,7 +2581,7 @@ pub(super) mod async_tasks {
         F::Output: Send + 'static,
     {
         // Flutter Rust Bridge 1.x calls synchronous Rust on a worker thread.
-        let handle = RUNNER.lock().unwrap().as_ref()?.0.clone();
+        let handle = runner_handle()?;
         block_on(handle.spawn(future)).ok()
     }
 

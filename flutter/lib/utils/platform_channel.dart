@@ -16,6 +16,12 @@ class RdPlatformChannel {
   final MethodChannel _hostMethodChannel =
       MethodChannel("org.capylink.capylink/host");
 
+  Future<void> showMinimizedInactive() =>
+      _hostMethodChannel.invokeMethod('showMinimizedInactive');
+
+  Future<void> showChatBubbleInactive() =>
+      _hostMethodChannel.invokeMethod('showChatBubbleInactive');
+
   /// Bump the position of the mouse cursor, if applicable
   Future<bool> bumpMouse({required int dx, required int dy}) async {
     // No debug output; this call is too chatty.

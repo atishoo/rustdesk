@@ -3081,6 +3081,14 @@ fn verified_update_artifact_for_release_page_url(
 }
 
 pub fn main_set_common(_key: String, _value: String) {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    if matches!(
+        _key.as_str(),
+        "cm-panel-open" | "cm-panel" | "cm-panel-close"
+    ) {
+        crate::ipc::cm_panel::handle(&_key, _value);
+        return;
+    }
     #[cfg(target_os = "windows")]
     if _key == "install-printer" && crate::platform::is_win_10_or_greater() {
         std::thread::spawn(move || {

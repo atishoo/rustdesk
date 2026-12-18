@@ -75,8 +75,8 @@ use ipc_auth::authorize_user_server_process;
 pub(crate) use ipc_auth::ensure_peer_executable_matches_current_by_fd;
 #[cfg(windows)]
 use ipc_auth::{
-    authorize_windows_main_ipc_connection, is_windows_main_or_service_ipc,
-    portable_service_listener_security_attributes,
+    authorize_windows_main_ipc_connection, portable_service_listener_security_attributes,
+    uses_verified_windows_pipe,
 };
 #[cfg(target_os = "linux")]
 pub(crate) use ipc_auth::{
@@ -108,6 +108,11 @@ use std::{
 
 // IPC actions here.
 pub const IPC_ACTION_CLOSE: &str = "close";
+#[cfg(any(
+    windows,
+    all(feature = "flutter", any(target_os = "linux", target_os = "macos"))
+))]
+const CM_UI_POSTFIX: &str = "_cm_ui";
 #[cfg(target_os = "windows")]
 const PORTABLE_SERVICE_IPC_HANDSHAKE_TIMEOUT_MS: u64 = 3_000;
 #[cfg(target_os = "windows")]
@@ -506,7 +511,7 @@ pub enum Data {
     },
     CheckHwcodec,
     #[cfg(feature = "flutter")]
-    VideoConnCount(Option<usize>),
+    IncomingConnectionCounts(Option<(usize, usize)>),
     // Although the key is not necessary, it is used to avoid hardcoding the key.
     WaylandScreencastRestoreToken((String, String)),
     HwCodecConfig(Option<String>),
@@ -748,7 +753,7 @@ pub async fn new_listener(postfix: &str) -> ResultType<Incoming> {
         {
             if postfix == "_portable_service" {
                 portable_service_listener_security_attributes()
-            } else if is_windows_main_or_service_ipc(postfix) {
+            } else if uses_verified_windows_pipe(postfix) {
                 ipc_windows::listener_security_attributes()
             } else {
                 Ok(SecurityAttributes::empty())
@@ -764,7 +769,7 @@ pub async fn new_listener(postfix: &str) -> ResultType<Incoming> {
         Err(err) => {
             log::error!("Failed to set ipc{} security: {}", postfix, err);
             #[cfg(windows)]
-            if postfix == "_portable_service" || is_windows_main_or_service_ipc(postfix) {
+            if postfix == "_portable_service" || uses_verified_windows_pipe(postfix) {
                 // Protected endpoints must not start with default ACLs.
                 return Err(err.into());
             }
@@ -975,14 +980,20 @@ async fn handle(data: Data, stream: &mut Connection) {
             _ => {}
         },
         #[cfg(feature = "flutter")]
-        Data::VideoConnCount(None) => {
-            let n = crate::server::AUTHED_CONNS
-                .lock()
-                .unwrap()
-                .iter()
-                .filter(|x| x.conn_type == crate::server::AuthConnType::Remote)
-                .count();
-            allow_err!(stream.send(&Data::VideoConnCount(Some(n))).await);
+        Data::IncomingConnectionCounts(None) => {
+            let counts = {
+                let conns = crate::server::AUTHED_CONNS.lock().unwrap();
+                let remote = conns
+                    .iter()
+                    .filter(|x| x.conn_type == crate::server::AuthConnType::Remote)
+                    .count();
+                (remote, conns.len())
+            };
+            allow_err!(
+                stream
+                    .send(&Data::IncomingConnectionCounts(Some(counts)))
+                    .await
+            );
         }
         Data::Config((name, value)) => match value {
             None => {
@@ -1652,7 +1663,7 @@ fn user_main_ipc_server_uid() -> ResultType<u32> {
 
 pub async fn connect(ms_timeout: u64, postfix: &str) -> ResultType<ConnectionTmpl<ConnClient>> {
     #[cfg(windows)]
-    if is_windows_main_or_service_ipc(postfix) {
+    if uses_verified_windows_pipe(postfix) {
         return Ok(ConnectionTmpl::new(
             timeout(
                 ms_timeout,
@@ -1788,6 +1799,159 @@ pub struct ConnectionTmpl<T> {
 }
 
 pub type Connection = ConnectionTmpl<Conn>;
+
+// The embedded panel has its own authenticated stream. It never accepts Data
+// commands from the server's _cm channel or dispatches arbitrary Flutter events.
+#[cfg(all(
+    feature = "flutter",
+    not(any(target_os = "android", target_os = "ios"))
+))]
+pub(crate) mod cm_panel {
+    use super::{ipc_auth, Connection, ConnectionTmpl, CM_UI_POSTFIX};
+    use crate::flutter::{self, APP_TYPE_CM, APP_TYPE_MAIN};
+    use hbb_common::{
+        anyhow::ensure,
+        timeout,
+        tokio::{
+            self,
+            io::{AsyncRead, AsyncWrite},
+            sync::mpsc,
+        },
+        ResultType,
+    };
+    use std::sync::Mutex;
+
+    // Dropping the only sender marks the receiver closed, so a previous
+    // connection can't deliver events or tear down a newly opened panel.
+    static PANEL: Mutex<Option<mpsc::Sender<String>>> = Mutex::new(None);
+
+    fn notify(channel: &str, value: &str) -> bool {
+        let event = serde_json::json!({"name": "cm-panel", "value": value});
+        flutter::push_global_event(channel, event.to_string()) == Some(true)
+    }
+
+    pub fn close(channel: &str, receiver: Option<&mpsc::Receiver<String>>) {
+        let mut panel = PANEL.lock().unwrap();
+        if !receiver.is_some_and(|rx| rx.is_closed()) && panel.take().is_some() {
+            notify(channel, "closed");
+        }
+    }
+
+    pub fn handle(key: &str, value: String) {
+        let is_cm = crate::common::is_cm();
+        let channel = if is_cm { APP_TYPE_CM } else { APP_TYPE_MAIN };
+        let value = match key {
+            "cm-panel-close" if !is_cm => return close(channel, None),
+            "cm-panel-open" if !is_cm => "open".to_owned(),
+            "cm-panel" => value,
+            _ => return,
+        };
+        let mut panel = PANEL.lock().unwrap();
+        if panel.is_none() && key == "cm-panel-open" {
+            if !flutter::get_global_event_channels()
+                .iter()
+                .any(|c| c == channel)
+            {
+                return;
+            }
+            let Some(handle) = flutter::async_tasks::runner_handle() else {
+                notify(channel, "closed");
+                return;
+            };
+            let (tx, mut rx) = mpsc::channel(64);
+            *panel = Some(tx);
+            handle.spawn(async move {
+                let _ = connect(&mut rx).await;
+                close(APP_TYPE_MAIN, Some(&rx));
+            });
+        }
+        if let Some(tx) = panel.as_ref() {
+            if tx.try_send(value).is_err() {
+                panel.take();
+                notify(channel, "closed");
+            }
+        }
+    }
+
+    fn verify_peer(stream: &Connection) -> ResultType<()> {
+        let pid = stream.peer_pid();
+        #[cfg(windows)]
+        {
+            use crate::platform::windows as platform;
+            let session = platform::get_current_process_session_id();
+            ensure!(
+                session.is_some() && pid.and_then(platform::get_session_id_of_process) == session,
+                "Unexpected panel session"
+            );
+            ensure!(
+                platform::account_authorization_user(pid)?
+                    == platform::current_process_user_sid_string()?,
+                "Unexpected panel user"
+            );
+        }
+        #[cfg(not(windows))]
+        ensure!(
+            stream.peer_uid() == Some(unsafe { hbb_common::libc::geteuid() }),
+            "Unexpected panel user"
+        );
+        ipc_auth::ensure_peer_executable_matches_current_by_pid_opt(pid, CM_UI_POSTFIX)
+    }
+
+    async fn connect(rx: &mut mpsc::Receiver<String>) -> ResultType<()> {
+        let stream = super::connect(1_000, CM_UI_POSTFIX).await?;
+        // Windows validates the server in ipc_windows::connect.
+        #[cfg(not(windows))]
+        verify_peer(&stream)?;
+        relay(stream, rx, APP_TYPE_MAIN).await
+    }
+
+    pub async fn listen() {
+        let Ok(mut incoming) = super::new_listener(CM_UI_POSTFIX).await else {
+            return;
+        };
+        while let Some(result) = incoming.next().await {
+            let Ok(conn) = result else { continue };
+            let mut stream = Connection::new(conn);
+            if verify_peer(&stream).is_err() {
+                continue;
+            }
+            // A listener probe may connect and immediately close.
+            let first = timeout(1_000, stream.next_raw()).await;
+            if !matches!(first, Ok(Ok(frame)) if frame == "open") {
+                continue;
+            }
+            let (tx, mut rx) = mpsc::channel(64);
+            *PANEL.lock().unwrap() = Some(tx);
+            if notify(APP_TYPE_CM, "open") {
+                let _ = relay(stream, &mut rx, APP_TYPE_CM).await;
+            }
+            close(APP_TYPE_CM, Some(&rx));
+        }
+    }
+
+    async fn relay<T: AsyncRead + AsyncWrite + Unpin>(
+        mut stream: ConnectionTmpl<T>,
+        rx: &mut mpsc::Receiver<String>,
+        channel: &str,
+    ) -> ResultType<()> {
+        while !rx.is_closed() {
+            tokio::select! {
+                value = rx.recv() => {
+                    let Some(value) = value else { break };
+                    timeout(3_000, stream.send_raw(value.into())).await??;
+                }
+                frame = stream.next_raw() => {
+                    let frame = frame?;
+                    let _panel = PANEL.lock().unwrap();
+                    if rx.is_closed() || !notify(channel, std::str::from_utf8(&frame)?) {
+                        break;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
 
 impl<T> ConnectionTmpl<T>
 where

@@ -7,20 +7,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common/shared_state.dart';
 import 'package:flutter_hbb/desktop/widgets/tabbar_widget.dart';
-import 'package:flutter_hbb/desktop/widgets/windows_cm_window_position.dart';
 import 'package:flutter_hbb/mobile/pages/home_page.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
 import 'package:get/get.dart';
 import 'package:uuid/uuid.dart';
-import 'package:window_manager/window_manager.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
-import '../consts.dart';
 import '../common.dart';
 import '../common/widgets/overlay.dart';
 import '../desktop/pages/server_page.dart' show checkClickTime;
-import '../main.dart';
 import 'model.dart';
 
 class MessageKey {
@@ -34,11 +30,12 @@ class MessageKey {
   bool operator ==(other) {
     return other is MessageKey &&
         other.peerId == peerId &&
-        other.isOut == isOut;
+        other.isOut == isOut &&
+        (!isDesktop || other.connId == connId);
   }
 
   @override
-  int get hashCode => peerId.hashCode ^ isOut.hashCode;
+  int get hashCode => Object.hash(peerId, isDesktop ? connId : isOut);
 }
 
 class MessageBody {
@@ -99,13 +96,10 @@ class ChatModel with ChangeNotifier {
   late final Map<MessageKey, MessageBody> _messages = {};
 
   MessageKey _currentKey = MessageKey('', -2); // -2 is invalid value
-  late bool _isShowCMSidePage = false;
 
   Map<MessageKey, MessageBody> get messages => _messages;
 
   MessageKey get currentKey => _currentKey;
-
-  bool get isShowCMSidePage => _isShowCMSidePage;
 
   void setOverlayState(BlockableOverlayState blockableOverlayState) {
     _blockableOverlayState = blockableOverlayState;
@@ -287,71 +281,25 @@ class ChatModel with ChangeNotifier {
     }
   }
 
-  showChatPage(MessageKey key) async {
-    if (isDesktop) {
-      if (isConnManager) {
-        if (!_isShowCMSidePage) {
-          await toggleCMChatPage(key);
-        }
-      } else {
-        if (_isChatOverlayHide()) {
-          await toggleChatOverlay();
-        }
-      }
-    } else {
-      if (key.connId == clientModeID) {
-        if (_isChatOverlayHide()) {
-          await toggleChatOverlay();
-        }
-      }
-    }
+  void loadPanelChat(MessageKey key, Map<String, dynamic> data) {
+    if (_currentKey.connId != key.connId) textController.clear();
+    final history = (data['messages'] as List? ?? []).map((entry) {
+      final message = ChatMessage.fromJson(entry);
+      if (message.user.id == data['me']) message.user = me;
+      message.createdAt = message.createdAt.toLocal();
+      return message;
+    }).toList();
+    _messages[key] = MessageBody(ChatUser(id: key.peerId), history);
+    changeCurrentKey(key);
   }
 
-  toggleCMChatPage(MessageKey key) async {
-    if (gFFI.chatModel.currentKey != key) {
-      gFFI.chatModel.changeCurrentKey(key);
-    }
-    await toggleCMSidePage();
-  }
-
-  toggleCMFilePage() async {
-    await toggleCMSidePage();
-  }
-
-  var _togglingCMSidePage = false; // protect order for await
-  toggleCMSidePage() async {
-    if (_togglingCMSidePage) return false;
-    _togglingCMSidePage = true;
-    if (_isShowCMSidePage) {
-      _isShowCMSidePage = !_isShowCMSidePage;
-      notifyListeners();
-      await windowManager.show();
-      if (isWindows) {
-        await setWindowsCmWindowBounds(kConnectionManagerWindowSizeClosedChat);
-      } else {
-        await windowManager.setSizeAlignment(
-            kConnectionManagerWindowSizeClosedChat, Alignment.topRight);
-      }
-    } else {
-      final currentSelectedTab =
-          gFFI.serverModel.tabController.state.value.selectedTabInfo;
-      final client = parent.target?.serverModel.clients.firstWhereOrNull(
-          (client) => client.id.toString() == currentSelectedTab.key);
-      if (client != null) {
-        client.unreadChatMessageCount.value = 0;
-      }
-      requestChatInputFocus();
-      await windowManager.show();
-      if (isWindows) {
-        await setWindowsCmWindowBounds(kConnectionManagerWindowSizeOpenChat);
-      } else {
-        await windowManager.setSizeAlignment(
-            kConnectionManagerWindowSizeOpenChat, Alignment.topRight);
-      }
-      _isShowCMSidePage = !_isShowCMSidePage;
-      notifyListeners();
-    }
-    _togglingCMSidePage = false;
+  void sendPanelChat(MessageKey key, String text) {
+    if (text.trim().isEmpty) return;
+    bind.cmSendChat(connId: key.connId, msg: text);
+    insertMessage(
+        key, ChatMessage(text: text, user: me, createdAt: DateTime.now()));
+    notifyListeners();
+    parent.target?.serverModel.sendPanelSnapshot();
   }
 
   changeCurrentKey(MessageKey key) {
@@ -387,9 +335,6 @@ class ChatModel with ChangeNotifier {
       return;
     }
     if (text.isEmpty) return;
-    if (desktopType == DesktopType.cm) {
-      await showCmWindow();
-    }
     String? peerId;
     if (id == clientModeID) {
       peerId = session.id;
@@ -409,8 +354,9 @@ class ChatModel with ChangeNotifier {
     if (!isDesktop && chatIconOverlayEntry == null) {
       showChatIconOverlay();
     }
-    // show chat page
-    await showChatPage(messagekey);
+    if (id == clientModeID && _isChatOverlayHide()) {
+      await toggleChatOverlay();
+    }
     late final ChatUser chatUser;
     if (id == clientModeID) {
       chatUser = ChatUser(
@@ -447,17 +393,16 @@ class ChatModel with ChangeNotifier {
         debugPrint("Failed to receive msg, client is null");
         return;
       }
-      if (isDesktop) {
-        windowOnTop(null);
-        // disable auto jumpTo other tab when hasFocus, and mark unread message
-        final currentSelectedTab =
-            session.serverModel.tabController.state.value.selectedTabInfo;
-        if (currentSelectedTab.key != id.toString() && inputNode.hasFocus) {
-          client.unreadChatMessageCount.value += 1;
-        } else {
-          parent.target?.serverModel.jumpTo(id);
-        }
-      } else {
+      if (desktopType == DesktopType.cm) {
+        if (client.disconnected || !client.authorized) return;
+        chatUser = ChatUser(id: client.peerId, firstName: client.name);
+        insertMessage(messagekey,
+            ChatMessage(text: text, user: chatUser, createdAt: DateTime.now()));
+        session.serverModel.showChatBubble(client);
+        notifyListeners();
+        return;
+      }
+      if (!isDesktop) {
         if (HomePage.homeKey.currentState?.isChatPageCurrentTab != true ||
             _currentKey != messagekey) {
           client.unreadChatMessageCount.value += 1;
@@ -480,6 +425,15 @@ class ChatModel with ChangeNotifier {
   void checkSend(VoidCallback callback) {
     final id = _currentKey.connId;
     final text = textController.text;
+    if (desktopType == DesktopType.main && isConnManager) {
+      // The CM verifies the local click against the owning connection.
+      if (parent.target?.serverModel.clients
+              .any((c) => c.id == id && c.authorized && !c.disconnected) ==
+          true) {
+        callback();
+      }
+      return;
+    }
     checkClickTime(id, () {
       if (_currentKey.connId == id &&
           textController.text == text &&
@@ -497,6 +451,16 @@ class ChatModel with ChangeNotifier {
       return;
     }
     message.text = trimmedText;
+    if (desktopType == DesktopType.main && isConnManager) {
+      parent.target?.serverModel
+          .panelAction(_currentKey.connId, 'chat', text: trimmedText);
+      return;
+    }
+    if (desktopType == DesktopType.cm) {
+      sendPanelChat(_currentKey, trimmedText);
+      inputNode.requestFocus();
+      return;
+    }
     insertMessage(_currentKey, message);
     if (_currentKey.connId == clientModeID && parent.target != null) {
       bind.sessionSendChat(sessionId: sessionId, text: message.text);
@@ -509,7 +473,8 @@ class ChatModel with ChangeNotifier {
   }
 
   insertMessage(MessageKey key, ChatMessage message) {
-    updateConnIdOfKey(key);
+    // Incoming tabs may share a peer. Only selecting a tab changes the reply target.
+    if (desktopType != DesktopType.cm) updateConnIdOfKey(key);
     if (!_messages.containsKey(key)) {
       _messages[key] = MessageBody(message.user, []);
     }

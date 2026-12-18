@@ -96,7 +96,7 @@ pub(super) async fn connect(path: &str, postfix: &str) -> ResultType<ConnectionC
         }
     };
     // The UI can own the main pipe while an installed service is unavailable.
-    if let Err(error) = ensure_server(&client, config::is_service_ipc_postfix(postfix)) {
+    if let Err(error) = ensure_server(&client, postfix) {
         hbb_common::throttled_log!(
             AUTH_LOG_INTERVAL,
             warn,
@@ -109,7 +109,7 @@ pub(super) async fn connect(path: &str, postfix: &str) -> ResultType<ConnectionC
     Ok(client)
 }
 
-fn ensure_server(client: &ConnectionClient, require_system: bool) -> ResultType<()> {
+fn ensure_server(client: &ConnectionClient, postfix: &str) -> ResultType<()> {
     let pipe = HANDLE(client.as_raw_handle());
     let mut pid = 0;
     unsafe { GetNamedPipeServerProcessId(pipe, &mut pid) }
@@ -117,7 +117,10 @@ fn ensure_server(client: &ConnectionClient, require_system: bool) -> ResultType<
     if pid == 0 {
         bail!("IPC server process is unavailable");
     }
-    if ensure_pipe_security(pipe, require_system)? {
+    if ensure_pipe_security(pipe, config::is_service_ipc_postfix(postfix))? {
+        if postfix == super::CM_UI_POSTFIX {
+            bail!("The connection manager must run as the interactive user");
+        }
         return Ok(());
     }
     let mut session = 0;
@@ -126,7 +129,7 @@ fn ensure_server(client: &ConnectionClient, require_system: bool) -> ResultType<
     if platform::get_current_process_session_id() != Some(session) {
         bail!("IPC server belongs to a different session");
     }
-    super::ipc_auth::ensure_peer_executable_matches_current_by_pid_opt(Some(pid), "")?;
+    super::ipc_auth::ensure_peer_executable_matches_current_by_pid_opt(Some(pid), postfix)?;
     if platform::is_elevated(None)? && !platform::is_elevated(Some(pid))? {
         bail!("IPC server is less privileged than the client");
     }

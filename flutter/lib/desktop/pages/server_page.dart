@@ -1,5 +1,3 @@
-// original cm window in Sciter version.
-
 import 'dart:async';
 import 'dart:math';
 
@@ -7,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common/widgets/audio_input.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/widgets/tabbar_widget.dart';
-import 'package:flutter_hbb/models/chat_model.dart';
 import 'package:flutter_hbb/models/cm_file_model.dart';
 import 'package:flutter_hbb/utils/platform_channel.dart';
 import 'package:get/get.dart';
@@ -22,341 +19,294 @@ import '../../models/file_model.dart';
 import '../../models/platform_model.dart';
 import '../../models/server_model.dart';
 
-/// Set only by this window's own close control, and only once the user has confirmed. Any other
-/// way the window can go - a session logout closing every window, the window manager, a native
-/// title-bar button this app does not draw - leaves it false, which is the honest answer:
-/// nothing in that close says who asked for it. It lives at file scope because the control that
-/// sets it (`ConnectionManagerState`) and the handler that reads it (`_DesktopServerPageState`)
-/// are different widgets.
-bool _cmClosedByOperator = false;
-
 class DesktopServerPage extends StatefulWidget {
-  const DesktopServerPage({Key? key}) : super(key: key);
+  const DesktopServerPage({super.key});
 
   @override
   State<DesktopServerPage> createState() => _DesktopServerPageState();
 }
 
 class _DesktopServerPageState extends State<DesktopServerPage>
-    with WindowListener, AutomaticKeepAliveClientMixin {
-  final tabController = gFFI.serverModel.tabController;
-
-  _DesktopServerPageState() {
-    gFFI.ffiModel.updateEventListener(gFFI.sessionId, "");
-    Get.put<DesktopTabController>(tabController);
-    tabController.onRemoved = (_, id) {
-      onRemoveId(id);
-    };
-  }
+    with WindowListener, WidgetsBindingObserver {
+  final _blocked = false.obs;
 
   @override
   void initState() {
-    windowManager.addListener(this);
     super.initState();
+    windowManager.addListener(this);
+    WidgetsBinding.instance.addObserver(this);
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     windowManager.removeListener(this);
     super.dispose();
   }
 
   @override
-  void onWindowClose() {
-    // Other platforms keep the old behaviour exactly: the ambiguity this guards against is a
-    // Linux session logout, which closes every window in the session.
-    final byOperator = _cmClosedByOperator || !isLinux;
-    Future.wait([gFFI.serverModel.closeAll(byOperator: byOperator), gFFI.close()]).then((_) {
-      if (isMacOS) {
-        RdPlatformChannel.instance.terminate();
-      } else {
-        windowManager.setPreventClose(false);
-        windowManager.close();
-      }
-    });
-    super.onWindowClose();
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && !allowRemoteCMModification()) {
+      shouldBeBlocked(_blocked, null);
+    }
   }
 
-  void onRemoveId(String id) {
-    if (tabController.state.value.tabs.isEmpty) {
-      windowManager.close();
+  @override
+  void onWindowClose() async {
+    final model = gFFI.serverModel;
+    if (model.clients.isNotEmpty) {
+      model.dismissBubble();
+      return;
+    }
+    await gFFI.close();
+    if (isMacOS) {
+      RdPlatformChannel.instance.terminate();
+    } else {
+      await windowManager.setPreventClose(false);
+      await windowManager.close();
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    super.build(context);
-    return MultiProvider(
-      providers: [
-        ChangeNotifierProvider.value(value: gFFI.serverModel),
-        ChangeNotifierProvider.value(value: gFFI.chatModel),
-      ],
-      child: Consumer<ServerModel>(
-        builder: (context, serverModel, child) {
-          final body = Scaffold(
-            backgroundColor: Theme.of(context).colorScheme.background,
-            body: ConnectionManager(),
+    return ChangeNotifierProvider.value(
+      value: gFFI.serverModel,
+      child: Consumer<ServerModel>(builder: (context, model, _) {
+        final request = model.pendingRequest;
+        final bubble = model.bubbleClient;
+        final canModify = allowRemoteCMModification();
+        Widget content;
+        if (request != null) {
+          const size = kConnectionManagerWindowSizeClosedChat;
+          content = FittedBox(
+            fit: BoxFit.scaleDown,
+            child: SizedBox.fromSize(
+                size: size, child: buildConnectionCard(request)),
           );
-          return isLinux
-              ? buildVirtualWindowFrame(context, body)
-              : workaroundWindowBorder(
-                  context,
-                  Container(
-                    decoration: BoxDecoration(
-                        border:
-                            Border.all(color: MyTheme.color(context).border!)),
-                    child: body,
+          if (!canModify) content = ExcludeFocus(child: content);
+        } else {
+          content = Column(children: [
+            Row(children: [
+              Expanded(
+                  child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onPanStart: (_) => windowManager.startDragging(),
+                child: Row(children: [
+                  Icon(
+                      bubble == null
+                          ? Icons.devices
+                          : Icons.chat_bubble_outline,
+                      size: 18,
+                      color: MyTheme.accent),
+                  const SizedBox(width: 8),
+                  Expanded(
+                      child: Text(bubble?.name ?? getWindowName(),
+                          overflow: TextOverflow.ellipsis)),
+                ]).paddingOnly(left: 12, top: 10, bottom: 10),
+              )),
+              CloseButton(onPressed: model.dismissBubble),
+            ]),
+            Expanded(
+                child: bubble == null
+                    ? Center(
+                        child: Text(
+                            '${translate("Incoming connection")} (${model.clients.where((c) => !c.disconnected).length})'))
+                    : ChatPage(type: ChatPageType.desktopCM)),
+          ]);
+        }
+        final body = Scaffold(
+            body: canModify
+                ? content
+                : buildRemoteBlock(
+                    child: content,
+                    block: _blocked,
+                    mask: request == null,
                   ));
-        },
-      ),
+        return isLinux
+            ? buildVirtualWindowFrame(context, body)
+            : workaroundWindowBorder(context, body);
+      }),
     );
   }
-
-  @override
-  bool get wantKeepAlive => true;
 }
 
 class ConnectionManager extends StatefulWidget {
+  static void open() {
+    const label = 'Incoming connection';
+    final tabs = Get.find<DesktopTabController>();
+    tabs.add(TabInfo(
+      key: label,
+      label: label,
+      selectedIcon: Icons.devices,
+      unselectedIcon: Icons.devices_outlined,
+      page: ChangeNotifierProvider.value(
+        key: const ValueKey(label),
+        value: gFFI.serverModel,
+        child: Obx(() => tabs.state.value.selectedTabInfo.key == label
+            ? ConnectionManager()
+            : const SizedBox.shrink()),
+      ),
+    ));
+  }
+
   @override
-  State<StatefulWidget> createState() => ConnectionManagerState();
+  State<ConnectionManager> createState() => ConnectionManagerState();
 }
 
 class ConnectionManagerState extends State<ConnectionManager>
     with WidgetsBindingObserver {
   final RxBool _controlPageBlock = false.obs;
   final RxBool _sidePageBlock = false.obs;
-
-  ConnectionManagerState() {
-    gFFI.serverModel.tabController.onSelected = (client_id_str) {
-      final client_id = int.tryParse(client_id_str);
-      if (client_id != null) {
-        final client =
-            gFFI.serverModel.clients.firstWhereOrNull((e) => e.id == client_id);
-        if (client != null) {
-          gFFI.chatModel.changeCurrentKey(MessageKey(client.peerId, client.id));
-          if (client.unreadChatMessageCount.value > 0) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              client.unreadChatMessageCount.value = 0;
-              gFFI.chatModel.showChatPage(MessageKey(client.peerId, client.id));
-            });
-          }
-          windowManager.setTitle(getWindowNameWithId(client.peerId));
-          gFFI.cmFileModel.updateCurrentClientId(client.id);
-        }
-      }
-    };
-    gFFI.chatModel.isConnManager = true;
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    super.didChangeAppLifecycleState(state);
-    if (state == AppLifecycleState.resumed) {
-      if (!allowRemoteCMModification()) {
-        shouldBeBlocked(_controlPageBlock, null);
-        shouldBeBlocked(_sidePageBlock, null);
-      }
-    }
-  }
+  late final bool _previousChatMode;
+  int? _selectedId;
 
   @override
   void initState() {
-    gFFI.serverModel.updateClientState();
-    WidgetsBinding.instance.addObserver(this);
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _previousChatMode = gFFI.chatModel.isConnManager;
+    gFFI.chatModel.isConnManager = true;
+    gFFI.serverModel.setPanelOpen(true);
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    gFFI.chatModel.isConnManager = _previousChatMode;
+    gFFI.serverModel.setPanelOpen(false);
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) {
-    final serverModel = Provider.of<ServerModel>(context);
-    pointerHandler(PointerEvent e) {
-      if (serverModel.cmHiddenTimer != null) {
-        serverModel.cmHiddenTimer!.cancel();
-        serverModel.cmHiddenTimer = null;
-        debugPrint("CM hidden timer has been canceled");
-      }
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.hidden) {
+      // A minimized manager must not suppress incoming chat notifications.
+      gFFI.serverModel.setPanelOpen(false);
     }
+    if (state != AppLifecycleState.resumed) return;
+    gFFI.serverModel.setPanelOpen(true);
+    if (!allowRemoteCMModification()) {
+      shouldBeBlocked(_controlPageBlock, null);
+      shouldBeBlocked(_sidePageBlock, null);
+    }
+  }
 
-    return serverModel.clients.isEmpty
-        ? Column(
+  void _select(int? id) {
+    if (id == null || gFFI.serverModel.isPanelSelection(id)) return;
+    setState(() => _selectedId = id);
+    gFFI.serverModel.panelAction(id, 'select');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final model = Provider.of<ServerModel>(context);
+    return Obx(() {
+      final clients = model.clients;
+      if (!model.panelConnected.value || clients.isEmpty) {
+        return Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              buildTitleBar(),
-              Expanded(
-                child: Center(
-                  child: Text(translate("Waiting")),
-                ),
+              Text(translate('Empty')),
+              TextButton(
+                onPressed: () => gFFI.serverModel.setPanelOpen(true),
+                child: Text(translate('Retry')),
               ),
             ],
-          )
-        : Listener(
-            onPointerDown: pointerHandler,
-            onPointerMove: pointerHandler,
-            child: DesktopTab(
-              showTitle: false,
-              showMaximize: false,
-              showMinimize: true,
-              showClose: true,
-              onWindowCloseButton: handleWindowCloseButton,
-              controller: serverModel.tabController,
-              selectedBorderColor: MyTheme.accent,
-              maxLabelWidth: 100,
-              tail: null, //buildScrollJumper(),
-              tabBuilder: (key, icon, label, themeConf) {
-                final client = serverModel.clients
-                    .firstWhereOrNull((client) => client.id.toString() == key);
-                return Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Tooltip(
-                        message: key,
-                        waitDuration: Duration(seconds: 1),
-                        child: label),
-                    unreadMessageCountBuilder(client?.unreadChatMessageCount)
-                        .marginOnly(left: 4),
-                  ],
-                );
-              },
-              pageViewBuilder: (pageView) => LayoutBuilder(
-                builder: (context, constrains) {
-                  var borderWidth = 0.0;
-                  if (constrains.maxWidth >
-                      kConnectionManagerWindowSizeClosedChat.width) {
-                    borderWidth = kConnectionManagerWindowSizeOpenChat.width -
-                        constrains.maxWidth;
-                  } else {
-                    borderWidth = kConnectionManagerWindowSizeClosedChat.width -
-                        constrains.maxWidth;
-                  }
-                  if (borderWidth < 0 || borderWidth > 50) {
-                    borderWidth = 0;
-                  }
-                  final realClosedWidth =
-                      kConnectionManagerWindowSizeClosedChat.width -
-                          borderWidth;
-                  final realChatPageWidth =
-                      constrains.maxWidth - realClosedWidth;
-                  final row = Row(children: [
-                    if (constrains.maxWidth >
-                        kConnectionManagerWindowSizeClosedChat.width)
-                      Consumer<ChatModel>(
-                          builder: (_, model, child) => SizedBox(
-                                width: realChatPageWidth,
-                                child: allowRemoteCMModification()
-                                    ? buildSidePage()
-                                    : buildRemoteBlock(
-                                        child: buildSidePage(),
-                                        block: _sidePageBlock,
-                                        mask: true),
-                              )),
-                    SizedBox(
-                        width: realClosedWidth,
-                        child: SizedBox(
-                            width: realClosedWidth,
-                            child: allowRemoteCMModification()
-                                ? pageView
-                                : buildRemoteBlock(
-                                    child: _buildKeyEventBlock(pageView),
-                                    block: _controlPageBlock,
-                                    mask: false,
-                                  ))),
-                  ]);
-                  return Container(
-                    color: Theme.of(context).scaffoldBackgroundColor,
-                    child: row,
-                  );
-                },
-              ),
-            ),
-          );
-  }
-
-  Widget buildSidePage() {
-    final selected = gFFI.serverModel.tabController.state.value.selected;
-    if (selected < 0 || selected >= gFFI.serverModel.clients.length) {
-      return Offstage();
-    }
-    final clientType = gFFI.serverModel.clients[selected].type_();
-    if (clientType == ClientType.file) {
-      return _FileTransferLogPage();
-    } else {
-      return ChatPage(type: ChatPageType.desktopCM);
-    }
-  }
-
-  Widget _buildKeyEventBlock(Widget child) {
-    return ExcludeFocus(child: child, excluding: true);
-  }
-
-  Widget buildTitleBar() {
-    return SizedBox(
-      height: kDesktopRemoteTabBarHeight,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
+          ),
+        );
+      }
+      final client = clients.firstWhereOrNull((c) => c.id == _selectedId) ??
+          clients.firstWhereOrNull(
+              (c) => !c.disconnected && c.unreadChatMessageCount.value > 0) ??
+          clients.firstWhereOrNull((c) => !c.disconnected) ??
+          clients.first;
+      if (!model.isPanelSelection(client.id)) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && model.clients.any((c) => c.id == client.id)) {
+            _select(client.id);
+          }
+        });
+      }
+      final canModify = allowRemoteCMModification();
+      final card = buildConnectionCard(client);
+      final controls = canModify
+          ? card
+          : buildRemoteBlock(
+              child: ExcludeFocus(child: card),
+              block: _controlPageBlock,
+              mask: false,
+            );
+      final side = buildSidePage(client);
+      return Column(
         children: [
-          const _AppIcon(),
-          Expanded(
-            child: GestureDetector(
-              onPanStart: (d) {
-                windowManager.startDragging();
-              },
-              child: Container(
-                color: Theme.of(context).colorScheme.background,
+          DropdownButton<int>(
+            value: client.id,
+            isExpanded: true,
+            onChanged: _select,
+            items: [
+              for (final c in clients)
+                DropdownMenuItem(
+                  value: c.id,
+                  child: Row(children: [
+                    Icon(
+                        c.isFileTransfer
+                            ? Icons.folder_outlined
+                            : Icons.computer,
+                        size: 18),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        '${c.name} (${c.peerId})'
+                        '${c.disconnected ? ' · ${translate("Disconnected")}' : ''}',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    unreadMessageCountBuilder(c.unreadChatMessageCount)
+                        .marginOnly(left: 4),
+                  ]),
+                ),
+            ],
+          ).paddingSymmetric(horizontal: 12),
+          Expanded(child: LayoutBuilder(builder: (context, constraints) {
+            const size = kConnectionManagerWindowSizeClosedChat;
+            final narrow = constraints.maxWidth < size.width * 2;
+            final height = narrow ? size.height + 360 : size.height;
+            return SingleChildScrollView(
+              child: SizedBox(
+                height: max(height, constraints.maxHeight),
+                child: Flex(
+                  direction: narrow ? Axis.vertical : Axis.horizontal,
+                  children: [
+                    SizedBox(
+                      width: size.width,
+                      height: narrow ? size.height : null,
+                      child: controls,
+                    ),
+                    Expanded(
+                      child: canModify
+                          ? side
+                          : buildRemoteBlock(
+                              child: side, block: _sidePageBlock, mask: true),
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ),
-          const SizedBox(
-            width: 4.0,
-          ),
-          const _CloseButton()
+            );
+          })),
         ],
-      ),
-    );
+      );
+    });
   }
 
-  Widget buildScrollJumper() {
-    final offstage = gFFI.serverModel.clients.length < 2;
-    final sc = gFFI.serverModel.tabController.state.value.scrollController;
-    return Offstage(
-        offstage: offstage,
-        child: Row(
-          children: [
-            ActionIcon(
-                icon: Icons.arrow_left, iconSize: 22, onTap: sc.backward),
-            ActionIcon(
-                icon: Icons.arrow_right, iconSize: 22, onTap: sc.forward),
-          ],
-        ));
-  }
-
-  Future<bool> handleWindowCloseButton() async {
-    var tabController = gFFI.serverModel.tabController;
-    final connLength = tabController.length;
-    if (connLength <= 1) {
-      _cmClosedByOperator = true;
-      windowManager.close();
-      return true;
-    } else {
-      final bool res;
-      if (!option2bool(kOptionEnableConfirmClosingTabs,
-          bind.mainGetLocalOption(key: kOptionEnableConfirmClosingTabs))) {
-        res = true;
-      } else {
-        res = await closeConfirmDialog();
-      }
-      if (res) {
-        // After the dialog, never before it: an external close while it is open must not
-        // inherit an intent the user had not expressed yet.
-        _cmClosedByOperator = true;
-        windowManager.close();
-      }
-      return res;
+  Widget buildSidePage(Client client) {
+    if (!client.authorized ||
+        !gFFI.serverModel.isPanelSelection(client.id) ||
+        gFFI.chatModel.currentKey.connId != client.id) {
+      return const SizedBox.shrink();
     }
+    if (client.isFileTransfer) return _FileTransferLogPage();
+    return ChatPage(type: ChatPageType.desktopCM);
   }
 }
 
@@ -385,37 +335,6 @@ Widget buildConnectionCard(Client client) {
   );
 }
 
-class _AppIcon extends StatelessWidget {
-  const _AppIcon({Key? key}) : super(key: key);
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: EdgeInsets.symmetric(horizontal: 4.0),
-      child: loadIcon(30),
-    );
-  }
-}
-
-class _CloseButton extends StatelessWidget {
-  const _CloseButton({Key? key}) : super(key: key);
-
-  @override
-  Widget build(BuildContext context) {
-    return IconButton(
-      onPressed: () {
-        windowManager.close();
-      },
-      icon: const Icon(
-        IconFont.close,
-        size: 18,
-      ),
-      splashColor: Colors.transparent,
-      hoverColor: Colors.transparent,
-    );
-  }
-}
-
 class _CmHeader extends StatefulWidget {
   final Client client;
 
@@ -425,8 +344,7 @@ class _CmHeader extends StatefulWidget {
   State<_CmHeader> createState() => _CmHeaderState();
 }
 
-class _CmHeaderState extends State<_CmHeader>
-    with AutomaticKeepAliveClientMixin {
+class _CmHeaderState extends State<_CmHeader> {
   Client get client => widget.client;
 
   final _time = 0.obs;
@@ -435,14 +353,11 @@ class _CmHeaderState extends State<_CmHeader>
   @override
   void initState() {
     super.initState();
+    _time.value = client.elapsedSeconds;
     _timer = Timer.periodic(Duration(seconds: 1), (_) {
       if (client.authorized && !client.disconnected) {
         _time.value = _time.value + 1;
       }
-    });
-    // Call onSelected in post frame callback, since we cannot guarantee that the callback will not call setState.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      gFFI.serverModel.tabController.onSelected?.call(client.id.toString());
     });
   }
 
@@ -454,7 +369,6 @@ class _CmHeaderState extends State<_CmHeader>
 
   @override
   Widget build(BuildContext context) {
-    super.build(context);
     return Container(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(10.0),
@@ -544,7 +458,9 @@ class _CmHeaderState extends State<_CmHeader>
                       Obx(
                         () => Text(
                           formatDurationToTime(
-                            Duration(seconds: _time.value),
+                            Duration(
+                                seconds:
+                                    max(_time.value, client.elapsedSeconds)),
                           ),
                           style: TextStyle(color: Colors.white),
                         ),
@@ -554,33 +470,10 @@ class _CmHeaderState extends State<_CmHeader>
               ],
             ),
           ),
-          Offstage(
-            offstage: !client.authorized ||
-                (client.type_() != ClientType.remote &&
-                    client.type_() != ClientType.file &&
-                    client.type_() != ClientType.camera),
-            child: IconButton(
-              onPressed: () => checkClickTime(client.id, () {
-                if (client.type_() == ClientType.file) {
-                  gFFI.chatModel.toggleCMFilePage();
-                } else {
-                  gFFI.chatModel
-                      .toggleCMChatPage(MessageKey(client.peerId, client.id));
-                }
-              }),
-              icon: SvgPicture.asset(client.type_() == ClientType.file
-                  ? 'assets/file_transfer.svg'
-                  : 'assets/chat2.svg'),
-              splashRadius: kDesktopIconButtonSplashRadius,
-            ),
-          )
         ],
       ),
     );
   }
-
-  @override
-  bool get wantKeepAlive => true;
 
   Widget _buildClientAvatar() {
     return buildAvatarWidget(
@@ -623,10 +516,26 @@ class _PrivilegeBoard extends StatefulWidget {
 }
 
 class _PrivilegeBoardState extends State<_PrivilegeBoard> {
-  late final client = widget.client;
-  Widget buildPermissionIcon(bool enabled, IconData iconData,
-      Function(bool)? onTap, String tooltipText,
+  Client get client => widget.client;
+
+  Widget buildPermissionIcon(
+      String name, bool enabled, IconData iconData, String tooltipText,
       {required bool canModify}) {
+    void switchPermission() {
+      if (desktopType == DesktopType.main) {
+        gFFI.serverModel.panelAction(client.id, 'permission',
+            name: name, enabled: !enabled);
+        return;
+      }
+      checkClickTime(client.id, () {
+        if (!mounted) return;
+        bind.cmSwitchPermission(
+            connId: client.id, name: name, enabled: !enabled);
+        setState(() => client.setPermission(name, !enabled));
+        gFFI.serverModel.sendPanelSnapshot();
+      });
+    }
+
     return Tooltip(
       message: "$tooltipText: ${enabled ? "ON" : "OFF"}",
       waitDuration: Duration.zero,
@@ -639,10 +548,7 @@ class _PrivilegeBoardState extends State<_PrivilegeBoard> {
         ),
         padding: EdgeInsets.all(8.0),
         child: InkWell(
-          onTap: canModify
-              ? () =>
-                  checkClickTime(widget.client.id, () => onTap?.call(!enabled))
-              : null,
+          onTap: canModify ? switchPermission : null,
           child: Column(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
@@ -700,157 +606,77 @@ class _PrivilegeBoardState extends State<_PrivilegeBoard> {
               children: client.type_() == ClientType.camera
                   ? [
                       buildPermissionIcon(
+                        'audio',
                         client.audio,
                         Icons.volume_up_rounded,
-                        (enabled) {
-                          bind.cmSwitchPermission(
-                              connId: client.id,
-                              name: "audio",
-                              enabled: enabled);
-                          setState(() {
-                            client.audio = enabled;
-                          });
-                        },
                         translate('Enable audio'),
                         canModify: canModifyPermission,
                       ),
                       buildPermissionIcon(
+                        'recording',
                         client.recording,
                         Icons.videocam_rounded,
-                        (enabled) {
-                          bind.cmSwitchPermission(
-                              connId: client.id,
-                              name: "recording",
-                              enabled: enabled);
-                          setState(() {
-                            client.recording = enabled;
-                          });
-                        },
                         translate('Enable recording session'),
                         canModify: canModifyPermission,
                       ),
                     ]
                   : [
                       buildPermissionIcon(
+                        'keyboard',
                         client.keyboard,
                         Icons.keyboard,
-                        (enabled) {
-                          bind.cmSwitchPermission(
-                              connId: client.id,
-                              name: "keyboard",
-                              enabled: enabled);
-                          setState(() {
-                            client.keyboard = enabled;
-                          });
-                        },
                         translate('Enable keyboard/mouse'),
                         canModify: canModifyPermission,
                       ),
                       buildPermissionIcon(
+                        'clipboard',
                         client.clipboard,
                         Icons.assignment_rounded,
-                        (enabled) {
-                          bind.cmSwitchPermission(
-                              connId: client.id,
-                              name: "clipboard",
-                              enabled: enabled);
-                          setState(() {
-                            client.clipboard = enabled;
-                          });
-                        },
                         translate('Enable clipboard'),
                         canModify: canModifyPermission,
                       ),
                       buildPermissionIcon(
+                        'audio',
                         client.audio,
                         Icons.volume_up_rounded,
-                        (enabled) {
-                          bind.cmSwitchPermission(
-                              connId: client.id,
-                              name: "audio",
-                              enabled: enabled);
-                          setState(() {
-                            client.audio = enabled;
-                          });
-                        },
                         translate('Enable audio'),
                         canModify: canModifyPermission,
                       ),
                       buildPermissionIcon(
+                        'file',
                         client.file,
                         Icons.upload_file_rounded,
-                        (enabled) {
-                          bind.cmSwitchPermission(
-                              connId: client.id,
-                              name: "file",
-                              enabled: enabled);
-                          setState(() {
-                            client.file = enabled;
-                          });
-                        },
                         translate('Enable file copy and paste'),
                         canModify: canModifyPermission,
                       ),
                       buildPermissionIcon(
+                        'restart',
                         client.restart,
                         Icons.restart_alt_rounded,
-                        (enabled) {
-                          bind.cmSwitchPermission(
-                              connId: client.id,
-                              name: "restart",
-                              enabled: enabled);
-                          setState(() {
-                            client.restart = enabled;
-                          });
-                        },
                         translate('Enable remote restart'),
                         canModify: canModifyPermission,
                       ),
                       buildPermissionIcon(
+                        'recording',
                         client.recording,
                         Icons.videocam_rounded,
-                        (enabled) {
-                          bind.cmSwitchPermission(
-                              connId: client.id,
-                              name: "recording",
-                              enabled: enabled);
-                          setState(() {
-                            client.recording = enabled;
-                          });
-                        },
                         translate('Enable recording session'),
                         canModify: canModifyPermission,
                       ),
                       // only windows support block input
                       if (isWindows)
                         buildPermissionIcon(
+                          'block_input',
                           client.blockInput,
                           Icons.block,
-                          (enabled) {
-                            bind.cmSwitchPermission(
-                                connId: client.id,
-                                name: "block_input",
-                                enabled: enabled);
-                            setState(() {
-                              client.blockInput = enabled;
-                            });
-                          },
                           translate('Enable blocking user input'),
                           canModify: canModifyPermission,
                         ),
                       if (bind.mainSupportedPrivacyModeImpls() != '[]')
                         buildPermissionIcon(
+                          'privacy_mode',
                           client.privacyMode,
                           Icons.visibility_off,
-                          (enabled) {
-                            bind.cmSwitchPermission(
-                                connId: client.id,
-                                name: "privacy_mode",
-                                enabled: enabled);
-                            setState(() {
-                              client.privacyMode = enabled;
-                            });
-                          },
                           translate('Enable privacy mode'),
                           canModify: canModifyPermission,
                         )
@@ -1023,7 +849,7 @@ class _CmControlPanel extends StatelessWidget {
             color: MyTheme.accent,
             onClick: () {
               handleElevate(context);
-              windowManager.minimize();
+              if (desktopType == DesktopType.cm) windowManager.minimize();
             },
             icon: Icon(
               Icons.security_rounded,
@@ -1086,7 +912,6 @@ class _CmControlPanel extends StatelessWidget {
           child: buildButton(context, color: Colors.green[700], onClick: () {
             handleAccept(context);
             handleElevate(context);
-            windowManager.minimize();
           },
               text: 'Accept and Elevate',
               icon: Icon(
@@ -1107,10 +932,7 @@ class _CmControlPanel extends StatelessWidget {
                     buildButton(
                       context,
                       color: MyTheme.accent,
-                      onClick: () {
-                        handleAccept(context);
-                        windowManager.minimize();
-                      },
+                      onClick: () => handleAccept(context),
                       text: 'Accept',
                       textColor: Colors.white,
                     ),
@@ -1166,16 +988,12 @@ class _CmControlPanel extends StatelessWidget {
           color: color, borderRadius: borderRadius, border: border),
       child: InkWell(
         borderRadius: borderRadius,
-        onTap: () {
-          if (onClick == null) return;
-          checkClickTime(client.id, onClick);
-        },
-        onTapDown: (details) {
-          if (onTapDown == null) return;
-          checkClickTime(client.id, () {
-            onTapDown.call(details);
-          });
-        },
+        onTap: desktopType == DesktopType.main || onClick == null
+            ? onClick
+            : () => checkClickTime(client.id, onClick),
+        onTapDown: desktopType == DesktopType.main || onTapDown == null
+            ? onTapDown
+            : (details) => checkClickTime(client.id, () => onTapDown(details)),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
@@ -1195,21 +1013,37 @@ class _CmControlPanel extends StatelessWidget {
   }
 
   void handleDisconnect() {
+    if (desktopType == DesktopType.main) {
+      gFFI.serverModel.panelAction(client.id, 'disconnect');
+      return;
+    }
     bind.cmCloseConnection(connId: client.id);
   }
 
   void handleAccept(BuildContext context) {
     final model = Provider.of<ServerModel>(context, listen: false);
+    if (desktopType == DesktopType.main) {
+      model.panelAction(client.id, 'accept');
+      return;
+    }
     model.sendLoginResponse(client, true);
   }
 
   void handleElevate(BuildContext context) {
     final model = Provider.of<ServerModel>(context, listen: false);
+    if (desktopType == DesktopType.main) {
+      model.panelAction(client.id, 'elevate');
+      return;
+    }
     model.setShowElevation(false);
     bind.cmElevatePortable(connId: client.id);
   }
 
   void handleClose() async {
+    if (desktopType == DesktopType.main) {
+      gFFI.serverModel.panelAction(client.id, 'remove');
+      return;
+    }
     await bind.cmRemoveDisconnectedConnection(connId: client.id);
     if (await bind.cmGetClientsLength() == 0) {
       windowManager.close();
@@ -1217,14 +1051,26 @@ class _CmControlPanel extends StatelessWidget {
   }
 
   void handleSwitchBack(BuildContext context) {
+    if (desktopType == DesktopType.main) {
+      gFFI.serverModel.panelAction(client.id, 'switchBack');
+      return;
+    }
     bind.cmSwitchBack(connId: client.id);
   }
 
   void handleVoiceCall(bool accept) {
+    if (desktopType == DesktopType.main) {
+      gFFI.serverModel.panelAction(client.id, 'voice', enabled: accept);
+      return;
+    }
     bind.cmHandleIncomingVoiceCall(id: client.id, accept: accept);
   }
 
   void closeVoiceCall() {
+    if (desktopType == DesktopType.main) {
+      gFFI.serverModel.panelAction(client.id, 'closeVoice');
+      return;
+    }
     bind.cmCloseVoiceCall(id: client.id);
   }
 }
@@ -1347,7 +1193,7 @@ class __FileTransferLogPageState extends State<_FileTransferLogPage> {
                                 crossAxisAlignment: CrossAxisAlignment.center,
                                 children: [
                                   SizedBox(
-                                    width: 50,
+                                    width: 72,
                                     child: iconLabel(item),
                                   ).paddingOnly(left: 15),
                                   const SizedBox(

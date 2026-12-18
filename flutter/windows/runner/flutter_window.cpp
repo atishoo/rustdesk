@@ -118,8 +118,18 @@ bool FlutterWindow::OnCreate() {
     &flutter::StandardMethodCodec::GetInstance());
 
   channel.SetMethodCallHandler(
-    [](const flutter::MethodCall<>& call, std::unique_ptr<flutter::MethodResult<>> result) {
-      if (call.method_name() == "bumpMouse") {
+    [this](const flutter::MethodCall<>& call, std::unique_ptr<flutter::MethodResult<>> result) {
+      if (call.method_name() == "showMinimizedInactive") {
+        ShowWindow(GetHandle(), SW_SHOWMINNOACTIVE);
+        // The service can supply SW_HIDE for the process's first ShowWindow.
+        if (!IsWindowVisible(GetHandle())) {
+          ShowWindow(GetHandle(), SW_SHOWMINNOACTIVE);
+        }
+        result->Success();
+      } else if (call.method_name() == "showChatBubbleInactive") {
+        ShowWindow(GetHandle(), SW_SHOWNOACTIVATE);
+        result->Success();
+      } else if (call.method_name() == "bumpMouse") {
         auto arguments = call.arguments();
 
         int dx = 0, dy = 0;

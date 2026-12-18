@@ -1,4 +1,3 @@
-import 'dart:collection';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -11,19 +10,20 @@ import 'file_model.dart';
 class CmFileModel {
   final WeakReference<FFI> parent;
   final currentJobTable = RxList<CmFileLog>();
-  final _jobTables = HashMap<int, RxList<CmFileLog>>.fromEntries([]);
+  final _jobTables = <int, List<CmFileLog>>{};
   Stopwatch stopwatch = Stopwatch();
   int _lastElapsed = 0;
 
   CmFileModel(this.parent);
 
-  void updateCurrentClientId(int id) {
-    if (_jobTables[id] == null) {
-      _jobTables[id] = RxList<CmFileLog>();
-    }
-    Future.delayed(Duration.zero, () {
-      currentJobTable.value = _jobTables[id]!;
-    });
+  void initJobTable(int id) {
+    _jobTables[id] ??= [];
+  }
+
+  List<CmFileLog> jobsFor(int id) => _jobTables[id] ?? [];
+
+  void loadPanelJobs(List<dynamic> jobs) {
+    currentJobTable.assignAll(jobs.map((job) => CmFileLog.fromJson(job)));
   }
 
   onFileTransferLog(Map<String, dynamic> evt) {
@@ -36,6 +36,7 @@ class CmFileModel {
     } else if (evt['rename'] != null) {
       _onRename(evt['rename']);
     }
+    parent.target?.serverModel.panelFilesChanged = true;
   }
 
   _onFileTransfer(dynamic log) {
@@ -53,7 +54,6 @@ class CmFileModel {
       } else {
         _dealOneJob(d, calcSpeed);
       }
-      currentJobTable.refresh();
     } catch (e) {
       debugPrint("onFileTransferLog:$e");
     }
@@ -102,7 +102,6 @@ class CmFileModel {
       job.speed = (data.transferred - job.lastTransferredSize) * 1.0;
       job.lastTransferredSize = data.transferred;
     }
-    jobTable.refresh();
   }
 
   _onFileRemove(dynamic log) {
@@ -139,10 +138,7 @@ class CmFileModel {
         ..fileName = data.path
         ..action = CmFileAction.remove
         ..state = JobState.done);
-      final currentSelectedTab =
-          gFFI.serverModel.tabController.state.value.selectedTabInfo;
-      if (!(gFFI.chatModel.isShowCMSidePage &&
-          currentSelectedTab.key == data.connId.toString())) {
+      if (!gFFI.serverModel.isPanelSelection(data.connId)) {
         // Wrong number if unreadCount changes during deletion, which rarely happens
         RxInt? rx = client?.unreadChatMessageCount;
         if (rx != null) {
@@ -152,7 +148,6 @@ class CmFileModel {
           rx.value += 1;
         }
       }
-      jobTable.refresh();
     } catch (e) {
       debugPrint('$e');
     }
@@ -173,7 +168,6 @@ class CmFileModel {
         ..action = CmFileAction.createDir
         ..state = JobState.done);
       _addUnread(data.connId);
-      jobTable.refresh();
     } catch (e) {
       debugPrint('$e');
     }
@@ -195,7 +189,6 @@ class CmFileModel {
         ..action = CmFileAction.rename
         ..state = JobState.done);
       _addUnread(data.connId);
-      jobTable.refresh();
     } catch (e) {
       debugPrint('$e');
     }
@@ -204,10 +197,7 @@ class CmFileModel {
   _addUnread(int connId) {
     Client? client =
         gFFI.serverModel.clients.firstWhereOrNull((e) => e.id == connId);
-    final currentSelectedTab =
-        gFFI.serverModel.tabController.state.value.selectedTabInfo;
-    if (!(gFFI.chatModel.isShowCMSidePage &&
-        currentSelectedTab.key == connId.toString())) {
+    if (!gFFI.serverModel.isPanelSelection(connId)) {
       client?.unreadChatMessageCount.value += 1;
     }
   }
@@ -232,6 +222,29 @@ class CmFileLog {
   var fileName = "";
   var err = "";
   int lastTransferredSize = 0;
+
+  CmFileLog();
+
+  CmFileLog.fromJson(Map<String, dynamic> data)
+      : id = data['id'],
+        fileName = data['name'],
+        action = CmFileAction.values[data['action']],
+        state = JobState.values[data['state']],
+        speed = data['speed'],
+        finishedSize = data['finished'],
+        totalSize = data['total'],
+        err = data['err'];
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': fileName,
+        'action': action.index,
+        'state': state.index,
+        'speed': speed,
+        'finished': finishedSize,
+        'total': totalSize,
+        'err': err,
+      };
 
   String display() {
     if (state == JobState.done && err == "skipped") {

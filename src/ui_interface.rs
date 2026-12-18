@@ -46,6 +46,8 @@ pub struct UiStatus {
     pub id: String,
     #[cfg(feature = "flutter")]
     pub video_conn_count: usize,
+    #[cfg(feature = "flutter")]
+    pub incoming_conn_count: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -66,6 +68,8 @@ lazy_static::lazy_static! {
         id: "".to_owned(),
         #[cfg(feature = "flutter")]
         video_conn_count: 0,
+        #[cfg(feature = "flutter")]
+        incoming_conn_count: 0,
     }));
     static ref ASYNC_JOB_STATUS : Arc<Mutex<String>> = Default::default();
     static ref ASYNC_HTTP_STATUS : Arc<Mutex<HashMap<String, String>>> = Arc::new(Mutex::new(HashMap::new()));
@@ -1450,6 +1454,8 @@ async fn check_connect_status_(reconnect: bool, rx: mpsc::UnboundedReceiver<ipc:
         if let Ok(mut c) = ipc::connect(1000, "").await {
             let mut timer = crate::capylink_interval(time::interval(time::Duration::from_secs(1)));
             #[cfg(feature = "flutter")]
+            let mut incoming_conn_count = 0;
+            #[cfg(feature = "flutter")]
             let mut acknowledged_session_count = None;
             loop {
                 tokio::select! {
@@ -1486,8 +1492,9 @@ async fn check_connect_status_(reconnect: bool, rx: mpsc::UnboundedReceiver<ipc:
                                 acknowledged_session_count = Some(count);
                             }
                             #[cfg(feature = "flutter")]
-                            Ok(Some(ipc::Data::VideoConnCount(Some(n)))) => {
-                                video_conn_count = n;
+                            Ok(Some(ipc::Data::IncomingConnectionCounts(Some((remote, total))))) => {
+                                video_conn_count = remote;
+                                incoming_conn_count = total;
                             }
                             Ok(Some(ipc::Data::OnlineStatus(Some((mut x, _c))))) => {
                                 if x > 0 {
@@ -1507,6 +1514,8 @@ async fn check_connect_status_(reconnect: bool, rx: mpsc::UnboundedReceiver<ipc:
                                     id: id.clone(),
                                     #[cfg(feature = "flutter")]
                                     video_conn_count,
+                                    #[cfg(feature = "flutter")]
+                                    incoming_conn_count,
                                 };
                             }
                             Ok(Some(ipc::Data::ControlPermissionsRemoteModify(v))) => {
@@ -1540,12 +1549,12 @@ async fn check_connect_status_(reconnect: bool, rx: mpsc::UnboundedReceiver<ipc:
                         if !is_cm && sync_controlling_session_count(&mut c, acknowledged_session_count).await.is_err() {
                             break;
                         }
+                        #[cfg(feature = "flutter")]
+                        c.send(&ipc::Data::IncomingConnectionCounts(None)).await.ok();
                         c.send(&ipc::Data::OnlineStatus(None)).await.ok();
                         c.send(&ipc::Data::Options(None)).await.ok();
                         c.send(&ipc::Data::Config(("id".to_owned(), None))).await.ok();
                         c.send(&ipc::Data::Config(("temporary-password".to_owned(), None))).await.ok();
-                        #[cfg(feature = "flutter")]
-                        c.send(&ipc::Data::VideoConnCount(None)).await.ok();
                         c.send(&ipc::Data::ControlPermissionsRemoteModify(None)).await.ok();
                         #[cfg(target_os = "windows")]
                         c.send(&ipc::Data::FileTransferEnabledState(None)).await.ok();
@@ -1570,6 +1579,8 @@ async fn check_connect_status_(reconnect: bool, rx: mpsc::UnboundedReceiver<ipc:
             id: id.clone(),
             #[cfg(feature = "flutter")]
             video_conn_count,
+            #[cfg(feature = "flutter")]
+            incoming_conn_count: 0,
         };
         sleep(1.).await;
     }

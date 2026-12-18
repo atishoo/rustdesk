@@ -37,7 +37,7 @@ class Win32Window {
   bool CreateAndShow(const std::wstring& title,
                      const Point& origin,
                      const Size& size,
-                     bool showOnTaskBar = true);
+                     bool startInactive = false);
 
   // Release OS resources associated with window.
   void Destroy();
@@ -88,6 +88,7 @@ class Win32Window {
   static Win32Window* GetThisFromHandle(HWND const window) noexcept;
 
   bool quit_on_close_ = false;
+  bool start_inactive_ = false;
 
   // window handle for top level window.
   HWND window_handle_ = nullptr;

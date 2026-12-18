@@ -50,7 +50,17 @@ class ServerModel with ChangeNotifier {
 
   final List<Client> _clients = [];
 
-  Timer? cmHiddenTimer;
+  final panelConnected = false.obs;
+  int? _panelSelection;
+  int? _bubbleId;
+  bool _panelOpen = false;
+  bool panelFilesChanged = false;
+  Future<void> _panelWrite = Future.value();
+
+  bool isPanelSelection(int id) => _panelSelection == id;
+
+  Client? get bubbleClient => _clients.firstWhereOrNull(
+      (c) => c.id == _bubbleId && c.authorized && !c.disconnected);
 
   final _wakelockKey = UniqueKey();
 
@@ -135,19 +145,10 @@ class ServerModel with ChangeNotifier {
   ServerModel(this.parent) {
     _emptyIdShow = translate("Generating ...");
     _serverId = IDTextEditingController(text: _emptyIdShow);
-
-    /*
-    // initial _hideCm at startup
-    final verificationMethod =
-        bind.mainGetOptionSync(key: kOptionVerificationMethod);
-    final approveMode = bind.mainGetOptionSync(key: kOptionApproveMode);
-    _hideCm = option2bool(
-        'allow-hide-cm', bind.mainGetOptionSync(key: 'allow-hide-cm'));
-    if (!(approveMode == 'password' &&
-        verificationMethod == kUsePermanentPassword)) {
-      _hideCm = false;
+    if (desktopType == DesktopType.cm) {
+      _approveMode = bind.mainGetOptionSync(key: kOptionApproveMode);
+      addListener(sendPanelSnapshot);
     }
-    */
 
     timerCallback() async {
       final connectionStatus =
@@ -159,21 +160,17 @@ class ServerModel with ChangeNotifier {
       }
 
       if (desktopType == DesktopType.cm) {
+        if (panelFilesChanged) sendPanelSnapshot();
         final res = await bind.cmCheckClientsLength(length: _clients.length);
         if (res != null) {
-          debugPrint("clients not match!");
           updateClientState(res);
-        } else {
-          if (_clients.isEmpty) {
-            hideCmWindow();
-            if (_zeroClientLengthCounter++ == 12) {
-              // 6 second
-              windowManager.close();
-            }
-          } else {
-            _zeroClientLengthCounter = 0;
-            if (!hideCm) showCmWindow();
+        } else if (_clients.isEmpty) {
+          if (_zeroClientLengthCounter++ == 12) {
+            // 6 seconds
+            windowManager.close();
           }
+        } else {
+          _zeroClientLengthCounter = 0;
         }
       }
 
@@ -234,16 +231,12 @@ class ServerModel with ChangeNotifier {
     final approveMode = await bind.mainGetOption(key: kOptionApproveMode);
     final numericOneTimePassword =
         await mainGetBoolOption(kOptionAllowNumericOneTimePassword);
-    /*
-    var hideCm = option2bool(
-        'allow-hide-cm', await bind.mainGetOption(key: 'allow-hide-cm'));
-    if (!(approveMode == 'password' &&
-        verificationMethod == kUsePermanentPassword)) {
-      hideCm = false;
-    }
-    */
     if (_approveMode != approveMode) {
+      final wasPending = pendingRequest;
       _approveMode = approveMode;
+      if (desktopType == DesktopType.cm && wasPending != pendingRequest) {
+        _refreshCmWindow();
+      }
       update = true;
     }
     var stopped = await mainGetBoolOption(kOptionStopService);
@@ -276,19 +269,6 @@ class ServerModel with ChangeNotifier {
       _allowNumericOneTimePassword = numericOneTimePassword;
       update = true;
     }
-    /*
-    if (_hideCm != hideCm) {
-      _hideCm = hideCm;
-      if (desktopType == DesktopType.cm) {
-        if (hideCm) {
-          await hideCmWindow();
-        } else {
-          await showCmWindow();
-        }
-      }
-      update = true;
-    }
-    */
     if (update) {
       notifyListeners();
     }
@@ -446,7 +426,7 @@ class ServerModel with ChangeNotifier {
     await parent.target?.invokeMethod("init_service");
     // ugly is here, because for desktop, below is useless
     await bind.mainStartService();
-    updateClientState();
+    if (!isDesktop) updateClientState();
     if (isAndroid) {
       androidUpdatekeepScreenOn();
     }
@@ -497,7 +477,7 @@ class ServerModel with ChangeNotifier {
   // force
   updateClientState([String? json]) async {
     if (isTest) return;
-    var res = await bind.cmGetClientsState();
+    final res = json ?? await bind.cmGetClientsState();
     List<dynamic> clientsJson;
     try {
       clientsJson = jsonDecode(res);
@@ -506,27 +486,31 @@ class ServerModel with ChangeNotifier {
       return;
     }
 
-    final oldClientLenght = _clients.length;
+    final previousBubble = bubbleClient;
+    final previousRequest = pendingRequest;
+    final oldLength = _clients.length;
     _clients.clear();
-    tabController.state.value.tabs.clear();
 
     for (var clientJson in clientsJson) {
       try {
         final client = Client.fromJson(clientJson);
         _clients.add(client);
-        _addTab(client);
+        _onClientAdded(client, restoring: true);
       } catch (e) {
         debugPrint("Failed to decode clientJson '$clientJson', error $e");
       }
     }
     if (desktopType == DesktopType.cm) {
-      if (_clients.isEmpty) {
-        hideCmWindow();
-      } else if (!hideCm) {
-        showCmWindow();
+      if (previousBubble != null && bubbleClient == null) {
+        _bubbleId = null;
+        parent.target?.chatModel.textController.clear();
+      }
+      if (previousRequest?.id != pendingRequest?.id ||
+          (previousBubble != null && bubbleClient == null)) {
+        _refreshCmWindow();
       }
     }
-    if (_clients.length != oldClientLenght) {
+    if (_clients.length != oldLength || desktopType == DesktopType.cm) {
       notifyListeners();
       if (isAndroid) androidUpdatekeepScreenOn();
     }
@@ -547,7 +531,13 @@ class ServerModel with ChangeNotifier {
             return;
           }
           _clients[index].authorized = true;
+          _clients[index]._connectedTime.start();
           _clients[index].privacyMode = client.privacyMode;
+          if (desktopType == DesktopType.cm) {
+            if (approveMode != 'password') _refreshCmWindow();
+            notifyListeners();
+            return;
+          }
         }
       } else {
         final index = _clients.indexWhere((c) => c.id == client.id);
@@ -558,16 +548,12 @@ class ServerModel with ChangeNotifier {
         }
         _clients.add(client);
       }
-      _addTab(client);
+      _onClientAdded(client);
       // remove disconnected
       final index_disconnected = _clients
           .indexWhere((c) => c.disconnected && c.peerId == client.peerId);
       if (index_disconnected >= 0) {
         _clients.removeAt(index_disconnected);
-        tabController.remove(index_disconnected);
-      }
-      if (desktopType == DesktopType.cm && !hideCm) {
-        showCmWindow();
       }
       scrollToBottom();
       notifyListeners();
@@ -578,25 +564,232 @@ class ServerModel with ChangeNotifier {
     }
   }
 
-  void _addTab(Client client) {
-    tabController.add(TabInfo(
-        key: client.id.toString(),
-        label: client.name,
-        closable: false,
-        onTap: () {},
-        page: desktop.buildConnectionCard(client)));
-    Future.delayed(Duration.zero, () async {
-      if (!hideCm) windowOnTop(null);
-    });
-    // Only do the hidden task when on Desktop.
-    if (client.authorized && isDesktop) {
-      cmHiddenTimer = Timer(const Duration(seconds: 3), () {
-        if (!hideCm) windowManager.minimize();
-        cmHiddenTimer = null;
-      });
+  bool _needsInput(Client c) =>
+      !c.disconnected &&
+      ((!c.authorized && approveMode != 'password') || c.incomingVoiceCall);
+
+  Client? get pendingRequest => _clients.firstWhereOrNull(_needsInput);
+
+  void _onClientAdded(Client client, {bool restoring = false}) {
+    if (desktopType == DesktopType.cm) {
+      if (client.authorized && !client.disconnected) {
+        client._connectedTime.start();
+      }
+      if (client.isFileTransfer) {
+        parent.target?.cmFileModel.initJobTable(client.id);
+      }
+      if (!restoring && _needsInput(client)) showCmWindow();
+    } else {
+      parent.target?.chatModel
+          .updateConnIdOfKey(MessageKey(client.peerId, client.id));
     }
-    parent.target?.chatModel
-        .updateConnIdOfKey(MessageKey(client.peerId, client.id));
+  }
+
+  void showChatBubble(Client client) {
+    if (!client.authorized || client.disconnected || client.isFileTransfer) {
+      return;
+    }
+    final chat = parent.target!.chatModel;
+    if (_panelSelection == client.id || _bubbleId == client.id) {
+      sendPanelSnapshot();
+      return;
+    }
+    if (pendingRequest != null ||
+        (bubbleClient != null && chat.textController.text.isNotEmpty)) {
+      client.unreadChatMessageCount.value += 1;
+      sendPanelSnapshot();
+      return;
+    }
+    _bubbleId = client.id;
+    client.unreadChatMessageCount.value = 0;
+    chat.changeCurrentKey(MessageKey(client.peerId, client.id));
+    notifyListeners();
+    showCmWindow();
+  }
+
+  void dismissBubble() {
+    _bubbleId = null;
+    parent.target?.chatModel.textController.clear();
+    notifyListeners();
+    if (cmWindowReady.isCompleted) windowManager.minimize();
+  }
+
+  void _refreshCmWindow() {
+    if (pendingRequest != null || bubbleClient != null) {
+      showCmWindow();
+    } else if (cmWindowReady.isCompleted) {
+      windowManager.minimize();
+    }
+  }
+
+  // Keep selection, commands and updates in order across the async native bridge.
+  void _writePanel(String key, [String value = '']) {
+    _panelWrite =
+        _panelWrite.then((_) => bind.mainSetCommon(key: key, value: value));
+  }
+
+  void setPanelOpen(bool open) {
+    if (open && _panelOpen && panelConnected.value && _clients.isNotEmpty) {
+      return;
+    }
+    _panelOpen = open;
+    _writePanel(open ? 'cm-panel-open' : 'cm-panel-close');
+  }
+
+  void panelAction(int id, String action,
+      {String? name, bool? enabled, String? text}) {
+    if (!panelConnected.value) return;
+    if (action == 'select') _panelSelection = id;
+    _writePanel(
+        'cm-panel',
+        jsonEncode({
+          'id': id,
+          'action': action,
+          if (name != null) 'name': name,
+          if (enabled != null) 'enabled': enabled,
+          if (text != null) 'text': text,
+        }));
+  }
+
+  // The CM owns the live sessions. The app only requests details for its selected tab.
+  void sendPanelSnapshot() {
+    panelFilesChanged = false;
+    if (desktopType != DesktopType.cm || !panelConnected.value) return;
+    final selected = _clients.firstWhereOrNull((c) => c.id == _panelSelection);
+    final ffi = parent.target!;
+    _writePanel(
+        'cm-panel',
+        jsonEncode({
+          'clients': _clients,
+          'elevation': showElevation,
+          if (selected != null) ...{
+            'id': selected.id,
+            if (selected.isFileTransfer)
+              'files': ffi.cmFileModel.jobsFor(selected.id)
+            else ...{
+              'messages': ffi
+                      .chatModel
+                      .messages[MessageKey(selected.peerId, selected.id)]
+                      ?.chatMessages ??
+                  [],
+              'me': ffi.chatModel.me.id,
+            },
+          },
+        }));
+  }
+
+  void handlePanelEvent(String value) {
+    if (value == 'closed') {
+      panelConnected.value = false;
+      _panelSelection = null;
+      if (desktopType == DesktopType.main) {
+        _clients.clear();
+        notifyListeners();
+      }
+      return;
+    }
+    if (desktopType == DesktopType.main) {
+      if (!_panelOpen) return;
+      final data = jsonDecode(value);
+      _clients
+        ..clear()
+        ..addAll((data['clients'] as List).map((c) => Client.fromJson(c)));
+      _showElevation = data['elevation'];
+      final selected = _clients.firstWhereOrNull(
+          (c) => c.id == data['id'] && c.id == _panelSelection);
+      if (selected != null) {
+        final ffi = parent.target!;
+        if (selected.isFileTransfer) {
+          ffi.cmFileModel.loadPanelJobs(data['files']);
+        }
+        ffi.chatModel
+            .loadPanelChat(MessageKey(selected.peerId, selected.id), data);
+      }
+      panelConnected.value = true;
+      notifyListeners();
+      return;
+    }
+    if (value == 'open') {
+      panelConnected.value = true;
+      _panelSelection = null;
+      sendPanelSnapshot();
+      return;
+    }
+    if (!panelConnected.value) return;
+    final request = jsonDecode(value);
+    final id = request['id'] as int;
+    final client = _clients.firstWhereOrNull((c) => c.id == id);
+    if (client == null) return;
+    final action = request['action'];
+    if (action == 'select') {
+      _panelSelection = id;
+      client.unreadChatMessageCount.value = 0;
+      if (_bubbleId == id &&
+          pendingRequest == null &&
+          parent.target!.chatModel.textController.text.isEmpty) {
+        dismissBubble();
+      } else {
+        sendPanelSnapshot();
+      }
+      return;
+    }
+    desktop.checkClickTime(id, () async {
+      if (!panelConnected.value || !_clients.contains(client)) return;
+      if (client.disconnected) {
+        if (action == 'remove') {
+          await bind.cmRemoveDisconnectedConnection(connId: id);
+          onClientRemove({'id': id.toString(), 'close': 'true'});
+        }
+        return;
+      }
+      switch (action) {
+        case 'disconnect':
+          await bind.cmCloseConnection(connId: id);
+          break;
+        case 'accept':
+          if (!client.authorized && approveMode != 'password') {
+            sendLoginResponse(client, true);
+          }
+          break;
+        case 'permission':
+          if (bind.mainGetBuildinOption(
+                  key: kOptionEnablePermChangeInAcceptWindow) ==
+              'N') {
+            return;
+          }
+          final name = request['name'] as String;
+          final enabled = request['enabled'] as bool;
+          if (!client.setPermission(name, enabled)) return;
+          await bind.cmSwitchPermission(
+              connId: id, name: name, enabled: enabled);
+          notifyListeners();
+          break;
+        case 'chat':
+          if (client.authorized && !client.isFileTransfer) {
+            parent.target?.chatModel
+                .sendPanelChat(MessageKey(client.peerId, id), request['text']);
+          }
+          break;
+        case 'switchBack':
+          if (client.fromSwitch) await bind.cmSwitchBack(connId: id);
+          break;
+        case 'elevate':
+          if (showElevation && bind.cmCanElevate()) {
+            setShowElevation(false);
+            await bind.cmElevatePortable(connId: id);
+          }
+          break;
+        case 'voice':
+          if (client.incomingVoiceCall) {
+            await bind.cmHandleIncomingVoiceCall(
+                id: id, accept: request['enabled']);
+          }
+          break;
+        case 'closeVoice':
+          if (client.inVoiceCall) await bind.cmCloseVoiceCall(id: id);
+          break;
+      }
+    });
   }
 
   void showLoginDialog(Client client) {
@@ -692,12 +885,14 @@ class ServerModel with ChangeNotifier {
       }
       parent.target?.invokeMethod("cancel_notification", client.id);
       client.authorized = true;
+      if (desktopType == DesktopType.cm) {
+        client._connectedTime.start();
+        _refreshCmWindow();
+      }
       notifyListeners();
     } else {
       bind.cmLoginRes(connId: client.id, res: res);
       parent.target?.invokeMethod("cancel_notification", client.id);
-      final index = _clients.indexOf(client);
-      tabController.remove(index);
       _clients.remove(client);
       if (isAndroid) androidUpdatekeepScreenOn();
     }
@@ -707,21 +902,28 @@ class ServerModel with ChangeNotifier {
     try {
       final id = int.parse(evt['id'] as String);
       final close = (evt['close'] as String) == 'true';
-      if (_clients.any((c) => c.id == id)) {
-        final index = _clients.indexWhere((client) => client.id == id);
-        if (index >= 0) {
-          if (close) {
-            _clients.removeAt(index);
-            tabController.remove(index);
-          } else {
-            _clients[index].disconnected = true;
+      final index = _clients.indexWhere((client) => client.id == id);
+      if (index >= 0) {
+        final wasPending =
+            desktopType == DesktopType.cm && _needsInput(_clients[index]);
+        if (close) {
+          _clients.removeAt(index);
+        } else {
+          _clients[index].disconnected = true;
+          _clients[index]._connectedTime.stop();
+        }
+        if (desktopType == DesktopType.cm) {
+          if (_bubbleId == id) {
+            _bubbleId = null;
+            parent.target?.chatModel.textController.clear();
+            _refreshCmWindow();
+          } else if (wasPending || _clients.every((c) => c.disconnected)) {
+            _refreshCmWindow();
           }
+          if (_clients.isEmpty) windowManager.close();
         }
         parent.target?.dialogManager.dismissByTag(getLoginDialogTag(id));
         parent.target?.invokeMethod("cancel_notification", id);
-      }
-      if (desktopType == DesktopType.cm && _clients.isEmpty) {
-        hideCmWindow();
       }
       if (isAndroid) androidUpdatekeepScreenOn();
       notifyListeners();
@@ -738,13 +940,7 @@ class ServerModel with ChangeNotifier {
         ? bind.cmCloseConnection(connId: client.id)
         : bind.cmCloseConnectionWindow(connId: client.id)));
     _clients.clear();
-    tabController.state.value.tabs.clear();
     if (isAndroid) androidUpdatekeepScreenOn();
-  }
-
-  void jumpTo(int id) {
-    final index = _clients.indexWhere((client) => client.id == id);
-    tabController.jumpTo(index);
   }
 
   void setShowElevation(bool show) {
@@ -759,17 +955,17 @@ class ServerModel with ChangeNotifier {
       final client = Client.fromJson(jsonDecode(evt["client"]));
       final index = _clients.indexWhere((element) => element.id == client.id);
       if (index != -1) {
+        final wasIncoming = _clients[index].incomingVoiceCall;
         _clients[index].inVoiceCall = client.inVoiceCall;
         _clients[index].incomingVoiceCall = client.incomingVoiceCall;
         if (client.incomingVoiceCall) {
           if (isAndroid) {
             showVoiceCallDialog(client);
           } else {
-            // Has incoming phone call, let's set the window on top.
-            Future.delayed(Duration.zero, () {
-              windowOnTop(null);
-            });
+            showCmWindow();
           }
+        } else if (wasIncoming && desktopType == DesktopType.cm) {
+          _refreshCmWindow();
         }
         notifyListeners();
       }
@@ -809,6 +1005,8 @@ enum ClientType {
 class Client {
   int id = 0; // client connections inner count id
   bool authorized = false;
+  final _connectedTime = Stopwatch();
+  int elapsedSeconds = 0;
   bool isFileTransfer = false;
   bool isViewCamera = false;
   bool isTerminal = false;
@@ -837,6 +1035,7 @@ class Client {
   Client.fromJson(Map<String, dynamic> json) {
     id = json['id'];
     authorized = json['authorized'];
+    elapsedSeconds = json['elapsed'] ?? 0;
     isFileTransfer = json['is_file_transfer'];
     // TODO: no entry then default.
     isViewCamera = json['is_view_camera'];
@@ -844,6 +1043,7 @@ class Client {
     portForward = json['port_forward'];
     name = json['name'];
     avatar = json['avatar'] ?? '';
+    unreadChatMessageCount.value = json['unread'] ?? 0;
     peerId = json['peer_id'];
     keyboard = json['keyboard'];
     clipboard = json['clipboard'];
@@ -862,7 +1062,9 @@ class Client {
   Map<String, dynamic> toJson() {
     final Map<String, dynamic> data = <String, dynamic>{};
     data['id'] = id;
+    data['unread'] = unreadChatMessageCount.value;
     data['authorized'] = authorized;
+    data['elapsed'] = elapsedSeconds + _connectedTime.elapsed.inSeconds;
     data['is_file_transfer'] = isFileTransfer;
     data['is_view_camera'] = isViewCamera;
     data['is_terminal'] = isTerminal;
@@ -883,6 +1085,38 @@ class Client {
     data['in_voice_call'] = inVoiceCall;
     data['incoming_voice_call'] = incomingVoiceCall;
     return data;
+  }
+
+  bool setPermission(String name, bool enabled) {
+    switch (name) {
+      case 'audio':
+        audio = enabled;
+        break;
+      case 'recording':
+        recording = enabled;
+        break;
+      case 'keyboard':
+        keyboard = enabled;
+        break;
+      case 'clipboard':
+        clipboard = enabled;
+        break;
+      case 'file':
+        file = enabled;
+        break;
+      case 'restart':
+        restart = enabled;
+        break;
+      case 'block_input':
+        blockInput = enabled;
+        break;
+      case 'privacy_mode':
+        privacyMode = enabled;
+        break;
+      default:
+        return false;
+    }
+    return true;
   }
 
   ClientType type_() {

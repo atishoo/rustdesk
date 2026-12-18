@@ -20,6 +20,7 @@ import '../../common/widgets/peer_tab_page.dart';
 import '../../common/widgets/autocomplete.dart';
 import '../../models/platform_model.dart';
 import '../../desktop/widgets/material_mod_popup_menu.dart' as mod_menu;
+import 'server_page.dart' show ConnectionManager;
 
 class OnlineStatusWidget extends StatefulWidget {
   const OnlineStatusWidget({Key? key, this.onSvcStatusChanged})
@@ -36,6 +37,7 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
   final _svcStopped = Get.find<RxBool>(tag: 'stop-service');
   final _svcIsUsingPublicServer = true.obs;
   final _svcServerInfoReady = false.obs;
+  final _incomingCount = 0.obs;
   Timer? _updateTimer;
 
   double get em => 14.0;
@@ -110,6 +112,20 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
           ),
         );
 
+    incomingLink() => InkWell(
+          onTap: ConnectionManager.open,
+          child: Text(
+            _incomingCount.value > 0
+                ? "${translate('Incoming connection')} (${_incomingCount.value})"
+                : translate('Incoming connection'),
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+                color: MyTheme.accent,
+                decoration: TextDecoration.underline,
+                fontSize: em),
+          ),
+        );
+
     basicWidget() => Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
@@ -126,10 +142,14 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
                         : Color.fromARGB(255, 224, 79, 95)),
               ),
             ).marginSymmetric(horizontal: em),
-            Container(
-              width: isIncomingOnly ? 226 : null,
-              child: _buildConnStatusMsg(),
-            ),
+            if (!isIncomingOnly) ...[
+              Flexible(child: _buildConnStatusMsg(compact: true)),
+              Flexible(child: incomingLink().marginOnly(left: em)),
+            ] else
+              Container(
+                width: isIncomingOnly ? 226 : null,
+                child: _buildConnStatusMsg(),
+              ),
             // stop
             if (!isIncomingOnly) startServiceWidget(),
             // ready && public
@@ -144,6 +164,8 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
           ? Column(
               children: [
                 basicWidget(),
+                Align(alignment: Alignment.centerLeft, child: incomingLink())
+                    .marginOnly(left: 36, top: 2),
                 Align(
                         child: startServiceWidget(),
                         alignment: Alignment.centerLeft)
@@ -154,7 +176,7 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
     ).paddingOnly(right: isIncomingOnly ? 8 : 0);
   }
 
-  _buildConnStatusMsg() {
+  _buildConnStatusMsg({bool compact = false}) {
     widget.onSvcStatusChanged?.call();
     final status = stateGlobal.svcStatus.value;
     return Text(
@@ -169,6 +191,8 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
                       : _svcIsUsingPublicServer.value
                           ? translate('public_server_status')
                           : translate('Ready'),
+      maxLines: compact ? 2 : null,
+      overflow: compact ? TextOverflow.ellipsis : null,
       style: TextStyle(fontSize: em),
     );
   }
@@ -177,6 +201,7 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
     final status =
         jsonDecode(await bind.mainGetConnectStatus()) as Map<String, dynamic>;
     final statusNum = status['status_num'] as int;
+    _incomingCount.value = status['incoming_conn_count'] as int? ?? 0;
     if (statusNum == 0) {
       stateGlobal.svcStatus.value = SvcStatus.connecting;
     } else if (statusNum == -1) {

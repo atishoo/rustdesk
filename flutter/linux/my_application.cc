@@ -159,6 +159,7 @@ static void my_application_activate(GApplication* application) {
   // bdw->setCustomFrame(true);               // <-- add this line
   int width = 800, height = 600;
   if (gIsConnectionManager) {
+    gtk_window_set_focus_on_map(window, FALSE);
     width = 300;
     height = 490;
   }

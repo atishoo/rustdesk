@@ -82,6 +82,10 @@ class ChatPage extends StatelessWidget implements PageShape {
         color: Theme.of(context).scaffoldBackgroundColor,
         child: Consumer<ChatModel>(
           builder: (context, chatModel, child) {
+            bool isOwn(ChatMessage message) => type == ChatPageType.desktopCM
+                ? message.user.id == chatModel.me.id
+                : message.user.id.isBlank!;
+
             final readOnly = type == ChatPageType.mobileMain &&
                     (chatModel.currentKey.connId == ChatModel.clientModeID ||
                         gFFI.serverModel.clients.every((e) =>
@@ -138,7 +142,7 @@ class ChatPage extends StatelessWidget implements PageShape {
                       textColor: Colors.white,
                       maxWidth: constraints.maxWidth * 0.7,
                       messageTextBuilder: (message, _, __) {
-                        final isOwnMessage = message.user.id.isBlank!;
+                        final isOwnMessage = isOwn(message);
                         return Column(
                           crossAxisAlignment: isOwnMessage
                               ? CrossAxisAlignment.end
@@ -158,7 +162,7 @@ class ChatPage extends StatelessWidget implements PageShape {
                       },
                       messageDecorationBuilder:
                           (message, previousMessage, nextMessage) {
-                        final isOwnMessage = message.user.id.isBlank!;
+                        final isOwnMessage = isOwn(message);
                         return defaultMessageDecoration(
                           color:
                               isOwnMessage ? MyTheme.accent : Colors.blueGrey,
