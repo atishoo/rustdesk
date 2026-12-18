@@ -44,20 +44,16 @@ class _Binding extends Fake implements CapylinkImpl {
       'https://example.com';
 
   @override
-  Future<void> mainHttpRequest(
+  Stream<String> mainHttpRequest(
       {required String url,
       required String method,
       String? body,
       required String header,
-      dynamic hint}) async {
+      dynamic hint}) async* {
     expectSync(Uri.parse(url).path, '/api/login-options');
+    yield await loginOptionsResponse ??
+        jsonEncode({'body': '["oidc/azure"]', 'headers': {}, 'status_code': 200});
   }
-
-  @override
-  Future<String?> mainGetHttpStatus(
-          {required String url, dynamic hint}) async =>
-      await loginOptionsResponse ??
-      jsonEncode({'body': '["oidc/azure"]', 'headers': {}, 'status_code': 200});
 
   @override
   Future<void> mainAccountAuth(
@@ -66,7 +62,7 @@ class _Binding extends Fake implements CapylinkImpl {
   }
 
   @override
-  Future<void> mainAccountAuthCancel({dynamic hint}) async {}
+  Future<String> mainAccountAuthCancel({dynamic hint}) async => '';
 
   @override
   Future<String> mainAccountAuthResult({dynamic hint}) async => '';
