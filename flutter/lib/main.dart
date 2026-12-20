@@ -210,6 +210,7 @@ void runMultiWindow(
   switch (appType) {
     case kAppTypeDesktopRemote:
       draggablePositions.load();
+      RdPlatformChannel.instance.enableShortcutsInhibit();
       widget = DesktopRemoteScreen(
         params: argument,
       );

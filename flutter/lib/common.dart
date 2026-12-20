@@ -63,6 +63,7 @@ final isWebDesktop = isWebDesktop_;
 final isWebOnWindows = isWebOnWindows_;
 final isWebOnLinux = isWebOnLinux_;
 final isWebOnMacOs = isWebOnMacOS_;
+final isHyprland = isHyprland_;
 var isMobile = isAndroid || isIOS;
 var version = '';
 int androidVersion = 0;
@@ -2206,6 +2207,8 @@ Future<bool> restoreWindowPosition(WindowType type,
         await restoreFrame();
         // An duration is needed to avoid the window being restored after maximized.
         Future.delayed(Duration(milliseconds: 300), () async {
+          // Hyprland treats another maximize request as a toggle.
+          if (isHyprland && await wc.isMaximized()) return;
           await wc.maximize();
         });
       } else {

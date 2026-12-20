@@ -82,6 +82,7 @@ class _FileManagerPageState extends State<FileManagerPage>
   void initState() {
     super.initState();
     _ffi = FFI(null);
+    _ffi.fileModel.restoreSortStyle();
     _ffi.start(widget.id,
         isFileTransfer: true,
         password: widget.password,
@@ -246,6 +247,7 @@ class _FileManagerViewState extends State<FileManagerView> {
   final _listSearchBuffer = TimeoutStringBuffer();
   final _nameColWidth = 0.0.obs;
   final _modifiedColWidth = 0.0.obs;
+  final _typeColWidth = 0.0.obs;
   final _sizeColWidth = 0.0.obs;
   final _fileListScrollController = ScrollController();
 
@@ -288,7 +290,7 @@ class _FileManagerViewState extends State<FileManagerView> {
   Widget build(BuildContext context) {
     final palette = CapyLinkMenu(context);
     return LayoutBuilder(builder: (context, box) {
-      _handleColumnProportions(max(1, box.maxWidth - 38));
+      _handleColumnProportions(max(1, box.maxWidth - 41));
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -330,17 +332,21 @@ class _FileManagerViewState extends State<FileManagerView> {
     if (_windowWidthPrev == width) return;
     final previous = _windowWidthPrev;
     _windowWidthPrev = width;
-    _fileTransferMinimumWidth = max(54, width * .13);
+    _fileTransferMinimumWidth = min(54, width * .13);
     if (previous == null) {
-      _modifiedColWidth.value = min(150, width * .35);
-      _sizeColWidth.value = min(92, width * .21);
-      _nameColWidth.value =
-          width - _modifiedColWidth.value - _sizeColWidth.value;
+      _modifiedColWidth.value = min(150, width * .30);
+      _typeColWidth.value = min(76, width * .15);
+      _sizeColWidth.value = min(92, width * .18);
+      _nameColWidth.value = width -
+          _modifiedColWidth.value -
+          _typeColWidth.value -
+          _sizeColWidth.value;
       return;
     }
     final ratio = width / previous;
     _nameColWidth.value *= ratio;
     _modifiedColWidth.value *= ratio;
+    _typeColWidth.value *= ratio;
     _sizeColWidth.value *= ratio;
   }
 
@@ -658,6 +664,9 @@ class _FileManagerViewState extends State<FileManagerView> {
                   final modified = entry.isDrive
                       ? ''
                       : entry.lastModified().toString().split('.').first;
+                  final type = entry.isFile
+                      ? fileExtension(entry.name).toUpperCase()
+                      : '';
                   final size = entry.isFile
                       ? readableFileSize(entry.size.toDouble())
                       : '';
@@ -721,6 +730,15 @@ class _FileManagerViewState extends State<FileManagerView> {
                                             style: info,
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis)))),
+                            const SizedBox(width: 3),
+                            SizedBox(
+                                width: _typeColWidth.value,
+                                child: Padding(
+                                    padding: const EdgeInsets.only(left: 8),
+                                    child: Text(type,
+                                        style: info,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis))),
                             const SizedBox(width: 3),
                             Expanded(
                                 child: Tooltip(
@@ -1004,7 +1022,9 @@ class _FileManagerViewState extends State<FileManagerView> {
             divider(_nameColWidth, _modifiedColWidth),
             heading(SortBy.modified, 'Modified',
                 width: _modifiedColWidth.value),
-            divider(_modifiedColWidth, _sizeColWidth),
+            divider(_modifiedColWidth, _typeColWidth),
+            heading(SortBy.type, 'Type', width: _typeColWidth.value),
+            divider(_typeColWidth, _sizeColWidth),
             Expanded(child: heading(SortBy.size, 'Size')),
           ]);
         }));

@@ -9,6 +9,8 @@ ExecStart=/usr/bin/capylink --service
 # Keep the existing cleanup for CapyLink modes outside the service cgroup.
 # Only --computer-use starts with --com and runs independently of the service.
 ExecStop=pkill -f "capylink --([^c]|c([^o]|$)|co([^m]|$)|$)"
+# The stop kills --server before it can end privacy mode. Not /usr/bin: deb removes it first.
+ExecStopPost=-/usr/share/capylink/capylink --repair-privacy-mode
 PIDFile=/run/capylink.pid
 KillMode=mixed
 TimeoutStopSec=30

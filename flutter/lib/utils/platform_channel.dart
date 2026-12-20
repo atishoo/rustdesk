@@ -22,6 +22,20 @@ class RdPlatformChannel {
   Future<void> showChatBubbleInactive() =>
       _hostMethodChannel.invokeMethod('showChatBubbleInactive');
 
+  final MethodChannel _shortcutsInhibitChannel =
+      MethodChannel("org.capylink.capylink/shortcuts_inhibit");
+
+  /// Let this sub-window inhibit compositor shortcuts on Wayland while it has
+  /// focus.
+  Future<void> enableShortcutsInhibit() async {
+    if (!isLinux) return;
+    try {
+      await _shortcutsInhibitChannel.invokeMethod("enable");
+    } on MissingPluginException {
+      // Builds without HAS_KEYBOARD_SHORTCUTS_INHIBIT register no channel.
+    }
+  }
+
   /// Bump the position of the mouse cursor, if applicable
   Future<bool> bumpMouse({required int dx, required int dy}) async {
     // No debug output; this call is too chatty.
