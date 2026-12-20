@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_hbb/common.dart' show isDesktop;
 import 'package:flutter_hbb/models/platform_model.dart';
 
 String _resolveApiServer({required String api, required String custom}) {
@@ -59,12 +60,34 @@ class ApiServerWarning extends StatelessWidget {
         if (!shouldWarnApiServer(effectiveApiServer)) {
           return const SizedBox.shrink();
         }
-        return Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: Text(
-            controller.text.trim().isEmpty ? emptyMessage : message,
-            style: TextStyle(color: Colors.orange.shade700),
+        final text = controller.text.trim().isEmpty ? emptyMessage : message;
+        if (!isDesktop) {
+          return Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(text, style: TextStyle(color: Colors.orange.shade700)),
+          );
+        }
+        final dark = Theme.of(context).brightness == Brightness.dark;
+        return Container(
+          margin: const EdgeInsets.only(top: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: dark ? const Color(0x27ed7b2f) : const Color(0xfffff1e9),
+            borderRadius: BorderRadius.circular(4),
           ),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Icon(Icons.info_rounded, size: 17, color: Color(0xffed7b2f)),
+            const SizedBox(width: 7),
+            Expanded(
+                child: Text(text,
+                    style: TextStyle(
+                      fontSize: 13,
+                      height: 1.4,
+                      color: dark
+                          ? const Color(0xffffba84)
+                          : const Color(0xff984b16),
+                    ))),
+          ]),
         );
       },
     );

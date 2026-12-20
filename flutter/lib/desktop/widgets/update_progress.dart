@@ -3,11 +3,83 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart';
+import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
-import 'package:get/get.dart';
+import 'package:flutter_hbb/models/state_model.dart';
+import 'package:get/get.dart' show Obx;
 import 'package:url_launcher/url_launcher.dart';
 
+import '../capylink_ui/main_window.dart';
+import '../capylink_ui/menu.dart';
+import '../capylink_ui/session_dialog.dart';
+
 const _eventKeyUpdateMe = 'update-me';
+
+class UpdateNotice extends StatefulWidget {
+  final bool dismissible;
+  const UpdateNotice({super.key, this.dismissible = true});
+
+  @override
+  State<UpdateNotice> createState() => _UpdateNoticeState();
+}
+
+class _UpdateNoticeState extends State<UpdateNotice> {
+  String? _dismissed;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = CapyLinkMenu(context);
+    return Obx(() {
+      final url = stateGlobal.updateUrl.value;
+      if (url.isEmpty ||
+          _dismissed == url ||
+          bind.isCustomClient() ||
+          !bind.mainUriPrefixSync().contains('capylink') ||
+          bind.mainGetBuildinOption(key: kOptionHideHelpCards) == 'Y') {
+        return const SizedBox.shrink();
+      }
+      final update = (isWindows || isMacOS) && bind.mainIsInstalled();
+      final label =
+          '${translate(update ? 'Update' : 'Download')} ${bind.mainGetNewVersion()}';
+      return Material(
+        color: palette.highlight,
+        borderRadius: capyButtonCorners,
+        clipBehavior: Clip.antiAlias,
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Flexible(
+            child: TextButton.icon(
+              onPressed: () {
+                if (update) {
+                  handleUpdate(url);
+                } else {
+                  launchUrl(Uri.parse('https://rustdesk.com/download'));
+                }
+              },
+              style: TextButton.styleFrom(
+                foregroundColor: palette.accent,
+                minimumSize: const Size(0, 32),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                textStyle: palette.theme.textTheme.bodyMedium,
+              ),
+              icon: const Icon(Icons.cloud_download_outlined, size: 17),
+              label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+          ),
+          if (widget.dismissible)
+            IconButton(
+              tooltip: translate('Close'),
+              onPressed: () => setState(() => _dismissed = url),
+              icon: const Icon(Icons.close_rounded, size: 15),
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints.tightFor(width: 30, height: 32),
+              color: palette.accent,
+            ),
+        ]),
+      );
+    });
+  }
+}
 
 Future<void> _handleUpdateMe(
     String releasePageUrl, Map<String, dynamic> evt) async {
@@ -42,12 +114,13 @@ Future<void> handleUpdate(String releasePageUrl) async {
   SimpleWrapper<VoidCallback> onCanceled = SimpleWrapper(() {});
   gFFI.dialogManager.dismissAll();
   gFFI.dialogManager.show((setState, close, context) {
-    return CustomAlertDialog(
-        title: Text(translate('Downloading {$appName}')),
-        content: UpdateProgress(
-                releasePageUrl, verifiedDownloadUrl, downloadId, onCanceled)
-            .marginSymmetric(horizontal: 8)
-            .paddingOnly(top: 12),
+    return CapyLinkSessionDialog(
+        title: translate('Downloading {$appName}'),
+        icon: Icons.cloud_download_outlined,
+        children: [
+          UpdateProgress(
+              releasePageUrl, verifiedDownloadUrl, downloadId, onCanceled),
+        ],
         actions: [
           dialogButton('Cancel', onPressed: () async {
             onCanceled.value();
@@ -84,9 +157,10 @@ Future<T?> waitForUpdateVerification<T extends Object>(
 Future<void> _showVerifyingUpdate() async {
   gFFI.dialogManager.dismissAll();
   await gFFI.dialogManager.show<void>(
-    (setState, close, context) => CustomAlertDialog(
-      title: Text(translate('Preparing for installation ...')),
-      content: const LinearProgressIndicator(),
+    (setState, close, context) => CapyLinkSessionDialog(
+      title: translate('Preparing for installation ...'),
+      icon: Icons.verified_user_outlined,
+      progress: true,
       actions: [
         dialogButton('Close', onPressed: close, isOutline: true),
       ],
@@ -96,11 +170,33 @@ Future<void> _showVerifyingUpdate() async {
   );
 }
 
-void _showUpdateError(String releasePageUrl, String error) {
-  debugPrint('Update error: $error');
-  gFFI.dialogManager.dismissAll();
-  msgBox(gFFI.sessionId, 'custom-nocancel-nook-hasclose', 'Error', error,
-      releasePageUrl, gFFI.dialogManager);
+void _showUpdateError(String releasePageUrl, String error,
+    {bool retry = false}) {
+  final manager = gFFI.dialogManager;
+  manager.dismissAll();
+  manager.show(
+    (setState, close, context) => CapyLinkSessionDialog(
+      title: translate('Error'),
+      icon: Icons.error_outline_rounded,
+      error: true,
+      children: [createDialogContent(msgboxText(error))],
+      actions: [
+        dialogButton('Close', onPressed: close, isOutline: true),
+        if (releasePageUrl.startsWith('http'))
+          dialogButton('Download', isOutline: retry, onPressed: () {
+            launchUrl(Uri.parse(releasePageUrl));
+            if (retry) close();
+          }),
+        if (retry)
+          dialogButton('Retry', onPressed: () {
+            close();
+            handleUpdate(releasePageUrl);
+          }),
+      ],
+      onCancel: close,
+    ),
+    tag: 'update-error',
+  );
 }
 
 class UpdateProgress extends StatefulWidget {
@@ -158,54 +254,14 @@ class UpdateProgressState extends State<UpdateProgress> {
         _updateDownloadData();
       });
     } else {
-      if (evt.containsKey('error')) {
-        _onError(evt['error'] as String);
-      } else {
-        // unreachable
-        _onError('$evt');
-      }
+      _onError();
     }
   }
 
-  void _onError(String error) {
+  void _onError() {
     cancelQueryTimer();
-
-    debugPrint('Download new version error: $error');
-    final msgBoxType = 'custom-nocancel-nook-hasclose';
-    final msgBoxTitle = 'Error';
-    final msgBoxText = 'download-new-version-failed-tip';
-    final dialogManager = gFFI.dialogManager;
-    final releasePageUrl = widget.releasePageUrl;
-
-    close() {
-      dialogManager.dismissAll();
-    }
-
-    jumplink() {
-      launchUrl(Uri.parse(releasePageUrl));
-      dialogManager.dismissAll();
-    }
-
-    retry() {
-      dialogManager.dismissAll();
-      handleUpdate(releasePageUrl);
-    }
-
-    final List<Widget> buttons = [
-      dialogButton('Download', onPressed: jumplink),
-      dialogButton('Retry', onPressed: retry),
-      dialogButton('Close', onPressed: close),
-    ];
-    dialogManager.dismissAll();
-    dialogManager.show(
-      (setState, close, context) => CustomAlertDialog(
-        title: null,
-        content: SelectionArea(
-            child: msgboxContent(msgBoxType, msgBoxTitle, msgBoxText)),
-        actions: buttons,
-      ),
-      tag: '$msgBoxType-$msgBoxTitle-$msgBoxTitle',
-    );
+    _showUpdateError(widget.releasePageUrl, 'download-new-version-failed-tip',
+        retry: true);
   }
 
   void _updateDownloadData() {
@@ -241,7 +297,7 @@ class UpdateProgressState extends State<UpdateProgress> {
       }
     }
     if (err != '') {
-      _onError(err);
+      _onError();
     } else {
       if (_downloadFinished &&
           _totalSize != null &&
@@ -250,7 +306,7 @@ class UpdateProgressState extends State<UpdateProgress> {
         bind.mainSetCommon(
             key: 'remove-downloader', value: widget.downloadId.value);
         if (_totalSize == 0) {
-          _onError('The download file size is 0.');
+          _onError();
         } else {
           setState(() {});
           updateMsgBox();
@@ -271,8 +327,8 @@ class UpdateProgressState extends State<UpdateProgress> {
       '{$appName}-to-update-tip',
       '',
       gFFI.dialogManager,
+      desktopIcon: Icons.system_update_alt_rounded,
       onSubmit: () async {
-        debugPrint('Downloaded, update to new version now');
         platformFFI.registerEventHandler(_eventKeyUpdateMe, _eventKeyUpdateMe,
             (evt) => _handleUpdateMe(releasePageUrl, evt),
             replace: true);
@@ -290,15 +346,39 @@ class UpdateProgressState extends State<UpdateProgress> {
 
   @override
   Widget build(BuildContext context) {
-    getValue() => _totalSize == null
-        ? 0.0
-        : (_totalSize == 0 ? 1.0 : _downloadedSize / _totalSize!);
-    return LinearProgressIndicator(
-      value: getValue(),
-      minHeight: 20,
-      borderRadius: BorderRadius.circular(5),
-      backgroundColor: Colors.grey[300],
-      valueColor: const AlwaysStoppedAnimation<Color>(Colors.blue),
-    );
+    final palette = CapyLinkMenu(context);
+    final total = _totalSize ?? 0;
+    final progress =
+        total > 0 ? (_downloadedSize / total).clamp(0.0, 1.0).toDouble() : null;
+    final downloaded = readableFileSize(_downloadedSize.toDouble());
+    return Column(mainAxisSize: MainAxisSize.min, children: [
+      LinearProgressIndicator(
+        value: progress,
+        minHeight: 4,
+        borderRadius: capyButtonCorners,
+        color: palette.accent,
+        backgroundColor: palette.highlight,
+      ),
+      if (progress != null || _downloadedSize > 0) ...[
+        const SizedBox(height: 10),
+        Row(children: [
+          Expanded(
+            child: Text(
+              progress == null
+                  ? downloaded
+                  : '$downloaded / ${readableFileSize(total.toDouble())}',
+              style: TextStyle(
+                  fontSize: 13,
+                  color:
+                      palette.dark ? Colors.white70 : const Color(0xff596579)),
+            ),
+          ),
+          if (progress != null)
+            Text('${(progress * 100).floor()}%',
+                style: TextStyle(
+                    color: palette.accent, fontWeight: FontWeight.w600)),
+        ]),
+      ],
+    ]);
   }
 }

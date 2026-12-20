@@ -82,7 +82,7 @@ fn create_windows(event_loop: &EventLoop<(String, CustomEvent)>) -> ResultType<V
         };
 
         let window_builder = WindowBuilder::new()
-            .with_title("capylink whiteboard")
+            .with_title(format!("{} - 白板", crate::lang::app_display_name()))
             .with_transparent(true)
             .with_decorations(false)
             .with_position(monitor.position())

@@ -165,15 +165,12 @@ const String kOptionAllowMultiEdgeToolbarDock =
     "allow-multi-edge-toolbar-dock";
 const String kOptionHideAbTagsPanel = "hideAbTagsPanel";
 const String kOptionAbTagsPanelWidth = "ab-tags-panel-width";
-const String kOptionAccessibleDevicesPanelWidth =
-    "accessible-devices-panel-width";
 const String kOptionRemoteMenubarState = "remoteMenubarState";
 const String kOptionPeerSorting = "peer-sorting";
 const String kOptionPeerTabIndex = "peer-tab-index";
 const String kOptionPeerTabOrder = "peer-tab-order";
 const String kOptionPeerTabVisible = "peer-tab-visible";
 const String kOptionPeerCardUiType = "peer-card-ui-type";
-const String kOptionCurrentAbName = "current-ab-name";
 const String kOptionEnableConfirmClosingTabs = "enable-confirm-closing-tabs";
 const String kOptionEnablePortForwardMux = "enable-port-forward-mux";
 const String kOptionAllowAlwaysSoftwareRender = "allow-always-software-render";
@@ -303,8 +300,8 @@ const int kDesktopDefaultDisplayHeight = 720;
 const int kMobileMaxDisplaySize = 1280;
 const int kDesktopMaxDisplaySize = 3840;
 
-const double kDesktopFileTransferRowHeight = 30.0;
-const double kDesktopFileTransferHeaderHeight = 25.0;
+const double kDesktopFileTransferRowHeight = 36.0;
+const double kDesktopFileTransferHeaderHeight = 34.0;
 
 const double kMinFps = 5;
 const double kDefaultFps = 30;

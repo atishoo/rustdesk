@@ -626,7 +626,7 @@ impl SciterSession {
 
         let mut login = session.lc.write().unwrap();
         login.expected_rendezvous = expected_rendezvous;
-        login.initialize(id, conn_type, None, force_relay, None, None, None, "");
+        login.initialize(id, conn_type, None, force_relay, None, None, "");
         drop(login);
 
         Self(session)

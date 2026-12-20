@@ -196,6 +196,18 @@ fn resolve_lang(saved_lang: &str, locale: &str, cjk_fallback: bool) -> String {
     }
 }
 
+const DESKTOP: bool = cfg!(not(any(target_os = "android", target_os = "ios")));
+
+// Window lookup and display must use the same name regardless of the UI language.
+pub(crate) fn app_display_name() -> String {
+    let name = crate::get_app_name();
+    if DESKTOP && name == "capylink" {
+        cn::T["capylink"].to_owned()
+    } else {
+        name
+    }
+}
+
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn translate(name: String) -> String {
     let locale = sys_locale::get_locale().unwrap_or_default();
@@ -266,13 +278,21 @@ pub fn translate_locale(name: String, locale: &str) -> String {
         _ => en::T.deref(),
     };
     let (name, placeholder_value) = extract_placeholder(&name);
-    let brand_name = m
-        .get("capylink")
-        .copied()
-        .filter(|value| !value.is_empty())
-        .unwrap_or("capylink");
+    let standard = crate::is_capylink();
+    let brand_name = if DESKTOP && standard {
+        cn::T["capylink"]
+    } else {
+        m.get("capylink")
+            .copied()
+            .filter(|value| !value.is_empty())
+            .unwrap_or("capylink")
+    };
     let replace = |s: &&str| {
         let mut s = s.to_string();
+        // Only brand known UI strings, never raw paths, URLs or substituted user data.
+        if DESKTOP && standard && s.contains("capylink") && cn::T.contains_key(name.as_str()) {
+            s = s.replace("capylink", brand_name);
+        }
         if let Some(value) = placeholder_value.as_ref() {
             let value = if value == "capylink" {
                 brand_name
@@ -281,7 +301,7 @@ pub fn translate_locale(name: String, locale: &str) -> String {
             };
             s = s.replace("{}", value);
         }
-        if !crate::is_capylink() {
+        if !standard {
             s = s.replace(brand_name, "capylink");
             if s.contains("capylink")
                 && !name.starts_with("upgrade_capylink_server_pro")

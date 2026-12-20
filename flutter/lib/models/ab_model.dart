@@ -4,7 +4,6 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common/hbbs/hbbs.dart';
 import 'package:flutter_hbb/common/widgets/peers_view.dart';
-import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/models/peer_model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
@@ -52,11 +51,9 @@ enum ForcePullAb {
 }
 
 class AbModel {
-  final addressbooks = Map<String, BaseAb>.fromEntries([]).obs;
-  final RxString _currentName = ''.obs;
-  RxString get currentName => _currentName;
-  final _dummyAb = DummyAb();
-  BaseAb get current => addressbooks[_currentName.value] ?? _dummyAb;
+  final _current = Rx<BaseAb>(DummyAb());
+  BaseAb get current => _current.value;
+  bool get hasAddressBook => current is! DummyAb;
 
   RxList<Peer> get currentAbPeers => current.peers;
   RxList<String> get currentAbTags => current.tags;
@@ -90,7 +87,6 @@ class AbModel {
   WeakReference<FFI> parent;
 
   AbModel(this.parent) {
-    addressbooks.clear();
     peersModel = Peers(
         name: PeersModelName.addressBook,
         getInitPeers: () => currentAbPeers,
@@ -106,7 +102,7 @@ class AbModel {
         if (_timerCounter++ % 6 == 0) {
           if (!gFFI.userModel.isLogin) return;
           if (!listInitialized) return;
-          if (!current.initialized || !current.canWrite()) return;
+          if (!current.initialized) return;
           _syncFromRecent();
         }
       });
@@ -114,13 +110,16 @@ class AbModel {
   }
 
   reset() async {
-    print("reset ab model");
-    addressbooks.clear();
-    _currentName.value = '';
+    _current.value = DummyAb();
+    legacyMode.value = false;
     _listPullError.value = '';
     _pulledOnce = false;
-    await bind.mainClearAb();
     listInitialized = false;
+    _maxPeerOneAb = 0;
+    _syncAllFromRecent = true;
+    _refreshTab();
+    _callbackPeerUpdate();
+    await bind.mainClearAb();
   }
 
   void clearPullErrors() {
@@ -131,7 +130,7 @@ class AbModel {
 // #region ab
   /// Pulls the address book data from the server.
   ///
-  /// If `force` is `ForcePullAb.listAndCurrent`, the function will pull the list of address books, current address book, and try initialize personal address book.
+  /// `ForcePullAb.listAndCurrent` also refreshes the personal address book GUID.
   /// If `force` is `ForcePullAb.current`, the function will only pull the current address book.
   /// If `quiet` is true, the function will not display any notifications or errors.
   var _pulling = false;
@@ -233,58 +232,21 @@ class AbModel {
           return;
         }
         if (!await _pullIsCurrent()) return;
-        legacyMode.value = _personalAbGuid == null;
-        if (!legacyMode.value && _maxPeerOneAb == 0) {
+        final guid = _personalAbGuid;
+        if (guid != null && _maxPeerOneAb == 0) {
           await _getAbSettings(quiet: quiet);
           if (!await _pullIsCurrent()) return;
         }
-        if (_personalAbGuid != null) {
-          debugPrint("pull ab list");
-          List<AbProfile> abProfiles = List.empty(growable: true);
-          abProfiles.add(AbProfile(_personalAbGuid!, _personalAddressBookName,
-              gFFI.userModel.email.value, null, ShareRule.read.value, null));
-          // get all address book name
-          await _getSharedAbProfiles(abProfiles, quiet: quiet);
-          if (!await _pullIsCurrent()) return;
-          addressbooks.removeWhere((key, value) =>
-              abProfiles.firstWhereOrNull((e) => e.name == key) == null);
-          for (int i = 0; i < abProfiles.length; i++) {
-            AbProfile p = abProfiles[i];
-            if (addressbooks.containsKey(p.name)) {
-              addressbooks[p.name]?.setSharedProfile(p);
-            } else {
-              addressbooks[p.name] = Ab(p, p.guid == _personalAbGuid);
-            }
-          }
-        } else {
-          // only legacy address book
-          addressbooks
-              .removeWhere((key, value) => key != _legacyAddressBookName);
-          if (!addressbooks.containsKey(_legacyAddressBookName)) {
-            addressbooks[_legacyAddressBookName] = LegacyAb();
-          }
+        final ab = current;
+        if (guid == null) {
+          if (ab is! LegacyAb) _current.value = LegacyAb();
+        } else if (ab is! Ab || ab.guid != guid) {
+          _current.value = Ab(guid);
         }
-        // set current address book name
-        if (!listInitialized) {
-          listInitialized = true;
-          trySetCurrentToLast();
-        }
-        if (!addressbooks.containsKey(_currentName.value)) {
-          setCurrentName(legacyMode.value
-              ? _legacyAddressBookName
-              : _personalAddressBookName);
-        }
-        // pull current address book
+        if (ab != current) _syncAllFromRecent = true;
+        legacyMode.value = current is LegacyAb;
+        listInitialized = true;
         await current.pullAb(quiet: quiet);
-        if (!await _pullIsCurrent()) return;
-        // try initialize personal address book
-        if (!current.isPersonal()) {
-          final personalAb = addressbooks[_personalAddressBookName];
-          if (personalAb != null && !personalAb.initialized) {
-            await personalAb.pullAb(quiet: quiet);
-            if (!await _pullIsCurrent()) return;
-          }
-        }
       } catch (e) {
         debugPrint("pull ab list error: $e");
         _setListPullError(e, quiet: quiet);
@@ -326,7 +288,6 @@ class AbModel {
       final resp = await http.post(Uri.parse(api), headers: headers);
       statusCode = resp.statusCode;
       if (statusCode == 404) {
-        debugPrint("HTTP 404, api server doesn't support shared address book");
         return false;
       }
       Map<String, dynamic> json =
@@ -382,130 +343,37 @@ class AbModel {
     return false;
   }
 
-  Future<bool> _getSharedAbProfiles(List<AbProfile> profiles,
-      {required bool quiet}) async {
-    final binding = bind.mainGetLocalOption(key: 'access_token_deployment');
-    final (apiServer, accountHeaders) = await getAccountHttpContext();
-    if (binding.isEmpty || !_matchesAccountBinding(binding, accountHeaders)) {
-      return false;
-    }
-    final api = "$apiServer/api/ab/shared/profiles";
-    int? statusCode;
-    try {
-      var uri0 = Uri.parse(api);
-      final pageSize = 100;
-      var total = 0;
-      int current = 0;
-      do {
-        current += 1;
-        var uri = Uri(
-            scheme: uri0.scheme,
-            host: uri0.host,
-            path: uri0.path,
-            port: uri0.port,
-            queryParameters: {
-              'current': current.toString(),
-              'pageSize': pageSize.toString(),
-            });
-        var headers = Map<String, String>.of(accountHeaders);
-        headers['Content-Type'] = "application/json";
-        _setEmptyBody(headers);
-        final resp = await http.post(uri, headers: headers);
-        statusCode = resp.statusCode;
-        if (statusCode == 404) {
-          debugPrint(
-              "HTTP 404, api server doesn't support shared address book");
-          return false;
-        }
-        Map<String, dynamic> json =
-            _jsonDecodeRespMap(decode_http_response(resp), resp.statusCode);
-        if (json.containsKey('error')) {
-          throw json['error'];
-        }
-        if (statusCode != 200) {
-          throw 'HTTP $statusCode';
-        }
-        if (json.containsKey('total')) {
-          if (total == 0) total = json['total'];
-          if (json.containsKey('data')) {
-            final data = json['data'];
-            if (data is List) {
-              for (final profile in data) {
-                final u = AbProfile.fromJson(profile, accountBinding: binding);
-                int index = profiles.indexWhere((e) => e.name == u.name);
-                if (index < 0) {
-                  profiles.add(u);
-                } else {
-                  profiles[index] = u;
-                }
-              }
-            }
-          }
-        }
-      } while (current * pageSize < total);
-      return true;
-    } catch (err) {
-      debugPrint('_getSharedAbProfiles err: ${err.toString()}');
-      _setListPullError(err, quiet: quiet, statusCode: statusCode);
-    }
-    return false;
-  }
-
-// #endregion
-
-// #region rule
-  List<String> addressBooksCanWrite() {
-    List<String> list = [];
-    addressbooks.forEach((key, value) async {
-      if (value.canWrite()) {
-        list.add(key);
-      }
-    });
-    return list;
-  }
-
 // #endregion
 
 // #region peer
-  Future<String?> addIdToCurrent(String id, String alias, String password,
-      List<dynamic> tags, String note) async {
-    if (currentAbPeers.where((element) => element.id == id).isNotEmpty) {
-      return "$id already exists in address book $_currentName";
+  Future<String?> addIdToCurrent(
+      String id, String alias, List<dynamic> tags, String note) async {
+    if (idContainByCurrent(id)) {
+      return "$id already exists in address book ${current.name()}";
     }
-    Map<String, dynamic> peer = {
-      'id': id,
-      'alias': alias,
-      'tags': tags,
-    };
-    // avoid set existing password to empty
-    if (password.isNotEmpty) {
-      peer['password'] = password;
-    }
-    if (note.isNotEmpty) {
-      peer['note'] = note;
-    }
-    final ret = await addPeersTo([peer], _currentName.value);
-    _syncAllFromRecent = true;
-    return ret;
+    return addPeersTo([
+      {
+        'id': id,
+        'alias': alias,
+        'tags': tags,
+        if (note.isNotEmpty) 'note': note,
+      }
+    ]);
   }
 
   // Use Map<String, dynamic> rather than Peer to distinguish between empty and null
-  Future<String?> addPeersTo(
-    List<Map<String, dynamic>> ps,
-    String name,
-  ) async {
-    final ab = addressbooks[name];
-    if (ab == null) {
-      return 'no such addressbook: $name';
-    }
+  Future<String?> addPeersTo(List<Map<String, dynamic>> ps) async {
+    final ab = current;
+    if (ab is DummyAb) return translate('Failed');
     for (var p in ps) {
+      // Only the verified password sync may attach a hash.
+      p.remove('hash');
       ab.removeNonExistentTags(p);
     }
-    String? errMsg = await ab.addPeers(ps);
-    await pullNonLegacyAfterChange(name: name);
-    if (name == _currentName.value) {
-      _refreshTab();
-    }
+    final errMsg = await ab.addPeers(ps);
+    if (ab != current) return errMsg;
+    await pullNonLegacyAfterChange();
+    _refreshTab();
     _syncAllFromRecent = true;
     _saveCache();
     return errMsg;
@@ -531,44 +399,26 @@ class AbModel {
     bool res = await current.changeNote(id: id, note: note);
     await pullNonLegacyAfterChange();
     currentAbPeers.refresh();
-    // no need to save cache
+    _saveCache();
     return res;
   }
 
   Future<bool> changePersonalHashPassword(String id, String hash,
       {String? accountBinding}) async {
-    if (!_currentAccountBinding(accountBinding)) {
+    if (!hasAddressBook || !_currentAccountBinding(accountBinding)) {
       return false;
     }
-    var ret = false;
-    final personalAb = addressbooks[_personalAddressBookName];
-    if (personalAb != null) {
-      ret = await personalAb.changePersonalHashPassword(id, hash,
-          accountBinding: accountBinding);
-      if (!_currentAccountBinding(accountBinding)) {
+    final ab = current;
+    final ret = await ab.changePersonalHashPassword(id, hash,
+        accountBinding: accountBinding);
+    if (ab != current || !_currentAccountBinding(accountBinding)) return false;
+    if (ab is Ab) {
+      await ab.pullAb(quiet: true);
+      if (ab != current || !_currentAccountBinding(accountBinding)) {
         return false;
       }
-      await personalAb.pullAb(quiet: true);
-    } else {
-      final legacyAb = addressbooks[_legacyAddressBookName];
-      if (legacyAb != null) {
-        ret = await legacyAb.changePersonalHashPassword(id, hash,
-            accountBinding: accountBinding);
-      }
-    }
-    if (!_currentAccountBinding(accountBinding)) {
-      return false;
     }
     _saveCache();
-    return ret;
-  }
-
-  Future<bool> changeSharedPassword(
-      String abName, String id, String password) async {
-    final ab = addressbooks[abName];
-    if (ab == null) return false;
-    final ret = await ab.changeSharedPassword(id, password);
-    await ab.pullAb(quiet: true);
     return ret;
   }
 
@@ -578,7 +428,7 @@ class AbModel {
     currentAbPeers.refresh();
     _refreshTab();
     _saveCache();
-    if (legacyMode.value && current.isPersonal()) {
+    if (legacyMode.value) {
       // non-legacy mode not add peers automatically
       Future.delayed(Duration(seconds: 2), () async {
         if (!shouldSyncAb()) return;
@@ -692,7 +542,7 @@ class AbModel {
       final recents = await getRecentPeers();
       if (recents.isEmpty || !_currentAccountBinding(binding)) return;
       debugPrint("sync from recent, len: ${recents.length}");
-      if (current.canWrite() && current.initialized) {
+      if (current.initialized) {
         await current.syncFromRecent(recents, accountBinding: binding);
       }
     } catch (e) {
@@ -713,41 +563,25 @@ class AbModel {
 // #region cache
   _saveCache() {
     try {
-      var ab_entries = _serializeCache();
+      final ab = current;
       Map<String, dynamic> m = <String, dynamic>{
         "access_token": bind.mainGetLocalOption(key: 'access_token'),
-        "ab_entries": ab_entries,
-        "current_ab_name": _currentName.value,
-        "sync_enabled":
-            shouldSyncAb() && current.initialized && current.canWrite(),
+        "ab_entries": [
+          if (hasAddressBook)
+            {
+              "guid": ab is Ab ? ab.guid : '',
+              "name": ab.name(),
+              "tags": ab.tags,
+              "peers": ab.peers.map((e) => e.toCustomJson()).toList(),
+              "tag_colors": jsonEncode(ab.tagColors)
+            }
+        ],
+        "current_ab_name": hasAddressBook ? ab.name() : '',
+        "sync_enabled": shouldSyncAb() && ab.initialized,
       };
       bind.mainSaveAb(json: jsonEncode(m));
     } catch (e) {
       debugPrint('ab save:$e');
-    }
-  }
-
-  List<dynamic> _serializeCache() {
-    var res = [];
-    addressbooks.forEach((key, value) {
-      if (!value.isPersonal() && key != current.name()) return;
-      res.add({
-        "guid": value.sharedProfile()?.guid ?? '',
-        "name": key,
-        "tags": value.tags,
-        "peers": value.peers
-            .map((e) => e.toCustomJson(includingHash: value.isPersonal()))
-            .toList(),
-        "tag_colors": jsonEncode(value.tagColors)
-      });
-    });
-    return res;
-  }
-
-  trySetCurrentToLast() {
-    final name = bind.getLocalFlutterOption(k: kOptionCurrentAbName);
-    if (addressbooks.containsKey(name)) {
-      _currentName.value = name;
     }
   }
 
@@ -763,59 +597,54 @@ class AbModel {
       final cache = await bind.mainLoadAb();
       if (currentAbLoading.value) return;
       final currentContext = await bind.mainAccountRequestContext();
-      if (currentContext[0] != context[0] ||
+      if (listInitialized ||
+          currentContext[0] != context[0] ||
           currentContext[1] != access_token) {
         return;
       }
       final data = jsonDecode(cache);
       if (data == null || data['access_token'] != access_token) return;
       _deserializeCache(data);
-      legacyMode.value = addressbooks.containsKey(_legacyAddressBookName);
-      trySetCurrentToLast();
     } catch (e) {
       debugPrint("load ab cache: $e");
     }
   }
 
   _deserializeCache(dynamic data) {
-    if (data == null) return;
-    reset();
     final abEntries = data['ab_entries'];
-    if (abEntries is List) {
-      for (var i = 0; i < abEntries.length; i++) {
-        var abEntry = abEntries[i];
-        if (abEntry is Map<String, dynamic>) {
-          var guid = abEntry['guid'];
-          var name = abEntry['name'];
-          final BaseAb ab;
-          if (name == _legacyAddressBookName) {
-            ab = LegacyAb();
-          } else {
-            if (name == null || guid == null) {
-              continue;
-            }
-            ab = Ab(AbProfile(guid, name, '', '', ShareRule.read.value, null),
-                name == _personalAddressBookName);
-          }
-          addressbooks[name] = ab;
-          if (abEntry['tags'] is List) {
-            ab.tags.value =
-                (abEntry['tags'] as List).map((e) => e.toString()).toList();
-          }
-          if (abEntry['peers'] is List) {
-            for (var peer in abEntry['peers']) {
-              ab.peers.add(Peer.fromJson(peer));
-            }
-          }
-          if (abEntry['tag_colors'] is String) {
-            Map<String, dynamic> map = jsonDecode(abEntry['tag_colors']);
-            ab.tagColors.value = Map<String, int>.from(map);
-          }
+    if (abEntries is! List) return;
+    for (final entry in abEntries) {
+      if (entry is! Map<String, dynamic>) continue;
+      final guid = entry['guid'];
+      final name = entry['name'];
+      final BaseAb ab;
+      if (name == _legacyAddressBookName && (guid == null || guid == '')) {
+        ab = LegacyAb();
+      } else if (name == _personalAddressBookName &&
+          guid is String &&
+          guid.isNotEmpty) {
+        ab = Ab(guid);
+      } else {
+        continue;
+      }
+      if (entry['tags'] is List) {
+        ab.tags.value =
+            (entry['tags'] as List).map((e) => e.toString()).toList();
+      }
+      if (entry['peers'] is List) {
+        for (final peer in entry['peers']) {
+          ab.peers.add(Peer.fromJson(peer));
         }
       }
-      if (abEntries.isNotEmpty) {
-        _callbackPeerUpdate();
+      if (entry['tag_colors'] is String) {
+        Map<String, dynamic> map = jsonDecode(entry['tag_colors']);
+        ab.tagColors.value = Map<String, int>.from(map);
       }
+      _current.value = ab;
+      legacyMode.value = ab is LegacyAb;
+      _refreshTab();
+      _callbackPeerUpdate();
+      return;
     }
   }
 
@@ -863,37 +692,6 @@ class AbModel {
     return str2color2(tag, existing: current.tagColors.values.toList());
   }
 
-  List<String> addressBookNames() {
-    return addressbooks.keys.toList();
-  }
-
-  String personalAddressBookName() {
-    return _personalAddressBookName;
-  }
-
-  Future<void> setCurrentName(String name) async {
-    final oldName = _currentName.value;
-    if (addressbooks.containsKey(name)) {
-      _currentName.value = name;
-    } else {
-      if (addressbooks.containsKey(_personalAddressBookName)) {
-        _currentName.value = _personalAddressBookName;
-      } else if (addressbooks.containsKey(_legacyAddressBookName)) {
-        _currentName.value = _legacyAddressBookName;
-      } else {
-        _currentName.value = '';
-      }
-    }
-    if (!current.initialized) {
-      await current.pullAb(quiet: false);
-    }
-    _refreshTab();
-    if (oldName != _currentName.value) {
-      _syncAllFromRecent = true;
-      _saveCache();
-    }
-  }
-
   bool isCurrentAbFull(bool warn) {
     final res = current.isFull();
     if (res && warn) {
@@ -908,43 +706,9 @@ class AbModel {
   }
 
   // should not call this function in a loop call stack
-  Future<void> pullNonLegacyAfterChange({String? name}) async {
-    if (name == null) {
-      if (current.name() != _legacyAddressBookName) {
-        return await current.pullAb(quiet: true);
-      }
-    } else if (name != _legacyAddressBookName) {
-      final ab = addressbooks[name];
-      if (ab != null) {
-        return await ab.pullAb(quiet: true);
-      }
-    }
-  }
-
-  List<String> idExistIn(String id) {
-    List<String> v = [];
-    addressbooks.forEach((key, value) {
-      if (value.peers.any((e) => e.id == id)) {
-        v.add(key);
-      }
-    });
-    return v;
-  }
-
-  List<Peer> allPeers() {
-    List<Peer> v = [];
-    addressbooks.forEach((key, value) {
-      v.addAll(value.peers.map((e) => Peer.copy(e)).toList());
-    });
-    return v;
-  }
-
-  String translatedName(String name) {
-    if (name == _personalAddressBookName || name == _legacyAddressBookName) {
-      return translate(name);
-    } else {
-      return name;
-    }
+  Future<void> pullNonLegacyAfterChange() async {
+    final ab = current;
+    if (ab is Ab) await ab.pullAb(quiet: true);
   }
 
   void _callbackPeerUpdate() {
@@ -959,26 +723,6 @@ class AbModel {
 
   void removePeerUpdateListener(String key) {
     _peerIdUpdateListeners.remove(key);
-  }
-
-  String? sharedPasswordForPeer(Peer peer) {
-    final source = peer.sharedPasswordSource;
-    if (source == null || !_currentAccountBinding(source.$2)) return null;
-    final (guid, binding) = source;
-    var password = peer.password;
-    if (password.isEmpty) {
-      final profile = current.sharedProfile();
-      final info = profile?.info;
-      if (profile?.guid != guid ||
-          profile?.accountBinding != binding ||
-          info is! Map) {
-        return null;
-      }
-      final fallback = info['password'];
-      if (fallback is! String || fallback.isEmpty) return null;
-      password = fallback;
-    }
-    return isWeb ? password : jsonEncode([password, binding]);
   }
 
 // #endregion
@@ -999,15 +743,6 @@ abstract class BaseAb {
   bool initialized = false;
 
   String name();
-
-  bool isPersonal() {
-    return name() == _personalAddressBookName ||
-        name() == _legacyAddressBookName;
-  }
-
-  bool isLegacy() {
-    return name() == _legacyAddressBookName;
-  }
 
   Future<void> pullAb({quiet = false}) async {
     if (abPulling) return;
@@ -1031,13 +766,6 @@ abstract class BaseAb {
   Future<bool> pullAbImpl({quiet = false});
 
   Future<String?> addPeers(List<Map<String, dynamic>> ps);
-  removeHash(Map<String, dynamic> p) {
-    p.remove('hash');
-  }
-
-  removePassword(Map<String, dynamic> p) {
-    p.remove('password');
-  }
 
   removeNonExistentTags(Map<String, dynamic> p) {
     try {
@@ -1060,8 +788,6 @@ abstract class BaseAb {
   Future<bool> changePersonalHashPassword(String id, String hash,
       {String? accountBinding});
 
-  Future<bool> changeSharedPassword(String id, String password);
-
   Future<bool> deletePeers(List<String> ids);
 
   Future<bool> addTags(List<String> tagList, Map<String, int> tagColorMap);
@@ -1078,41 +804,14 @@ abstract class BaseAb {
 
   bool isFull();
 
-  void setSharedProfile(AbProfile profile);
-
-  AbProfile? sharedProfile();
-
-  bool canWrite();
-
-  bool fullControl();
-
   Future<void> syncFromRecent(List<Peer> recents, {String? accountBinding});
 }
 
 class LegacyAb extends BaseAb {
   bool get emtpy => peers.isEmpty && tags.isEmpty;
-  // licensedDevices is obtained from personal ab, shared ab restrict it in server
   var licensedDevices = 0;
 
   LegacyAb();
-
-  @override
-  AbProfile? sharedProfile() {
-    return null;
-  }
-
-  @override
-  void setSharedProfile(AbProfile? profile) {}
-
-  @override
-  bool canWrite() {
-    return true;
-  }
-
-  @override
-  bool fullControl() {
-    return true;
-  }
 
   @override
   bool isFull() {
@@ -1227,7 +926,6 @@ class LegacyAb extends BaseAb {
     bool full = false;
     for (var p in ps) {
       if (!isFull()) {
-        p.remove('password'); // legacy ab ignore password
         final index = peers.indexWhere((e) => e.id == p['id']);
         if (index >= 0) {
           _merge(Peer.fromJson(p), peers[index]);
@@ -1285,12 +983,6 @@ class LegacyAb extends BaseAb {
 
   @override
   Future<bool> changeNote({required String id, required String note}) async {
-    // no need to implement
-    return false;
-  }
-
-  @override
-  Future<bool> changeSharedPassword(String id, String password) async {
     // no need to implement
     return false;
   }
@@ -1441,8 +1133,7 @@ class LegacyAb extends BaseAb {
 // #endregion
 
   Map<String, dynamic> _serialize() {
-    final peersJsonData =
-        peers.map((e) => e.toCustomJson(includingHash: true)).toList();
+    final peersJsonData = peers.map((e) => e.toCustomJson()).toList();
     for (var e in tags) {
       if (tagColors[e] == null) {
         tagColors[e] = str2color2(e, existing: tagColors.values.toList()).value;
@@ -1492,54 +1183,18 @@ class LegacyAb extends BaseAb {
 }
 
 class Ab extends BaseAb {
-  AbProfile profile;
-  late final bool personal;
+  final String guid;
   bool get emtpy => peers.isEmpty && tags.isEmpty;
 
-  Ab(this.profile, this.personal);
+  Ab(this.guid);
 
   @override
-  String name() {
-    if (personal) {
-      return _personalAddressBookName;
-    } else {
-      return profile.name;
-    }
-  }
-
-  @override
-  AbProfile? sharedProfile() {
-    return profile;
-  }
-
-  @override
-  void setSharedProfile(AbProfile profile) {
-    this.profile = profile;
-  }
+  String name() => _personalAddressBookName;
 
   @override
   bool isFull() {
     return gFFI.abModel._maxPeerOneAb > 0 &&
         peers.length >= gFFI.abModel._maxPeerOneAb;
-  }
-
-  @override
-  bool canWrite() {
-    if (personal) {
-      return true;
-    } else {
-      return profile.rule == ShareRule.readWrite.value ||
-          profile.rule == ShareRule.fullControl.value;
-    }
-  }
-
-  @override
-  bool fullControl() {
-    if (personal) {
-      return true;
-    } else {
-      return profile.rule == ShareRule.fullControl.value;
-    }
   }
 
   @override
@@ -1570,7 +1225,6 @@ class Ab extends BaseAb {
     if (binding.isEmpty || !_matchesAccountBinding(binding, accountHeaders)) {
       return false;
     }
-    final guid = profile.guid;
     final api = "$apiServer/api/ab/peers";
     int? statusCode;
     try {
@@ -1608,9 +1262,8 @@ class Ab extends BaseAb {
           if (json.containsKey('data')) {
             final data = json['data'];
             if (data is List) {
-              for (final profile in data) {
-                final u = Peer.fromJson(profile,
-                    sharedPasswordSource: personal ? null : (guid, binding));
+              for (final peer in data) {
+                final u = Peer.fromJson(peer);
                 int index = tmpPeers.indexWhere((e) => e.id == u.id);
                 if (index < 0) {
                   tmpPeers.add(u);
@@ -1640,7 +1293,7 @@ class Ab extends BaseAb {
 
   Future<bool> _fetchTags(List<AbTag> tmpTags, {quiet = false}) async {
     final (apiServer, accountHeaders) = await getAccountHttpContext();
-    final api = "$apiServer/api/ab/tags/${profile.guid}";
+    final api = "$apiServer/api/ab/tags/$guid";
     int? statusCode;
     try {
       var uri0 = Uri.parse(api);
@@ -1691,7 +1344,7 @@ class Ab extends BaseAb {
   Future<String?> addPeers(List<Map<String, dynamic>> ps) async {
     try {
       final (apiServer, accountHeaders) = await getAccountHttpContext();
-      final api = "$apiServer/api/ab/peer/add/${profile.guid}";
+      final api = "$apiServer/api/ab/peer/add/$guid";
       var headers = Map<String, String>.of(accountHeaders);
       headers['Content-Type'] = "application/json";
       for (var p in ps) {
@@ -1700,11 +1353,6 @@ class Ab extends BaseAb {
         }
         if (isFull()) {
           return translate("exceed_max_devices");
-        }
-        if (personal) {
-          removePassword(p);
-        } else {
-          removeHash(p);
         }
         String body = jsonEncode(p);
         final resp =
@@ -1724,7 +1372,7 @@ class Ab extends BaseAb {
   Future<bool> changeTagForPeers(List<String> ids, List<dynamic> tags) async {
     try {
       final (apiServer, accountHeaders) = await getAccountHttpContext();
-      final api = "$apiServer/api/ab/peer/update/${profile.guid}";
+      final api = "$apiServer/api/ab/peer/update/$guid";
       var headers = Map<String, String>.of(accountHeaders);
       headers['Content-Type'] = "application/json";
       var ret = true;
@@ -1750,7 +1398,7 @@ class Ab extends BaseAb {
   Future<bool> changeAlias({required String id, required String alias}) async {
     try {
       final (apiServer, accountHeaders) = await getAccountHttpContext();
-      final api = "$apiServer/api/ab/peer/update/${profile.guid}";
+      final api = "$apiServer/api/ab/peer/update/$guid";
       var headers = Map<String, String>.of(accountHeaders);
       headers['Content-Type'] = "application/json";
       final body = jsonEncode({"id": id, "alias": alias});
@@ -1771,7 +1419,7 @@ class Ab extends BaseAb {
   Future<bool> changeNote({required String id, required String note}) async {
     try {
       final (apiServer, accountHeaders) = await getAccountHttpContext();
-      final api = "$apiServer/api/ab/peer/update/${profile.guid}";
+      final api = "$apiServer/api/ab/peer/update/$guid";
       var headers = Map<String, String>.of(accountHeaders);
       headers['Content-Type'] = "application/json";
       final body = jsonEncode({"id": id, "note": note});
@@ -1788,15 +1436,17 @@ class Ab extends BaseAb {
     }
   }
 
-  Future<bool> _setPassword(Object bodyContent,
+  @override
+  Future<bool> changePersonalHashPassword(String id, String hash,
       {String? accountBinding}) async {
+    if (!peers.any((e) => e.id == id)) return true;
     try {
       final (apiServer, accountHeaders) = await getAccountHttpContext();
       if (!_matchesAccountBinding(accountBinding, accountHeaders)) return false;
-      final api = "$apiServer/api/ab/peer/update/${profile.guid}";
+      final api = "$apiServer/api/ab/peer/update/$guid";
       var headers = Map<String, String>.of(accountHeaders);
       headers['Content-Type'] = "application/json";
-      final body = jsonEncode(bodyContent);
+      final body = jsonEncode({"id": id, "hash": hash});
       final resp = await http.put(Uri.parse(api), headers: headers, body: body);
       final errMsg = _jsonDecodeActionResp(resp);
       if (errMsg.isNotEmpty) {
@@ -1804,25 +1454,9 @@ class Ab extends BaseAb {
         return false;
       }
       return true;
-    } catch (err) {
-      debugPrint('changeSharedPassword err: ${err.toString()}');
+    } catch (_) {
       return false;
     }
-  }
-
-  @override
-  Future<bool> changePersonalHashPassword(String id, String hash,
-      {String? accountBinding}) async {
-    if (!personal) return false;
-    if (!peers.any((e) => e.id == id)) return true;
-    return await _setPassword({"id": id, "hash": hash},
-        accountBinding: accountBinding);
-  }
-
-  @override
-  Future<bool> changeSharedPassword(String id, String password) async {
-    if (personal) return false;
-    return await _setPassword({"id": id, "password": password});
   }
 
   @override
@@ -1832,7 +1466,7 @@ class Ab extends BaseAb {
     bool saveCache = false;
     final (apiServer, accountHeaders) = await getAccountHttpContext();
     if (!_matchesAccountBinding(accountBinding, accountHeaders)) return;
-    final api = "$apiServer/api/ab/peer/update/${profile.guid}";
+    final api = "$apiServer/api/ab/peer/update/$guid";
     var headers = Map<String, String>.of(accountHeaders);
     headers['Content-Type'] = "application/json";
 
@@ -1856,7 +1490,7 @@ class Ab extends BaseAb {
         p.platform = r.platform;
         map['platform'] = r.platform;
       }
-      if (personal && r.hash.isNotEmpty && p.hash != r.hash) {
+      if (r.hash.isNotEmpty && p.hash != r.hash) {
         p.hash = r.hash;
         map['hash'] = r.hash;
         saveCache = true;
@@ -1886,7 +1520,7 @@ class Ab extends BaseAb {
         }
       }
       // Pull cannot be used for sync to avoid cyclic sync.
-      if (uiUpdate && gFFI.abModel.currentName.value == profile.name) {
+      if (uiUpdate && gFFI.abModel.current == this) {
         peers.refresh();
       }
       if (saveCache && _matchesAccountBinding(accountBinding, accountHeaders)) {
@@ -1901,7 +1535,7 @@ class Ab extends BaseAb {
   Future<bool> deletePeers(List<String> ids) async {
     try {
       final (apiServer, accountHeaders) = await getAccountHttpContext();
-      final api = "$apiServer/api/ab/peer/${profile.guid}";
+      final api = "$apiServer/api/ab/peer/$guid";
       var headers = Map<String, String>.of(accountHeaders);
       headers['Content-Type'] = "application/json";
       final body = jsonEncode(ids);
@@ -1926,7 +1560,7 @@ class Ab extends BaseAb {
       List<String> tagList, Map<String, int> tagColorMap) async {
     try {
       final (apiServer, accountHeaders) = await getAccountHttpContext();
-      final api = "$apiServer/api/ab/tag/add/${profile.guid}";
+      final api = "$apiServer/api/ab/tag/add/$guid";
       var headers = Map<String, String>.of(accountHeaders);
       headers['Content-Type'] = "application/json";
       for (var t in tagList) {
@@ -1959,7 +1593,7 @@ class Ab extends BaseAb {
     }
     try {
       final (apiServer, accountHeaders) = await getAccountHttpContext();
-      final api = "$apiServer/api/ab/tag/rename/${profile.guid}";
+      final api = "$apiServer/api/ab/tag/rename/$guid";
       var headers = Map<String, String>.of(accountHeaders);
       headers['Content-Type'] = "application/json";
       final body = jsonEncode({
@@ -1983,7 +1617,7 @@ class Ab extends BaseAb {
   Future<bool> setTagColor(String tag, Color color) async {
     try {
       final (apiServer, accountHeaders) = await getAccountHttpContext();
-      final api = "$apiServer/api/ab/tag/update/${profile.guid}";
+      final api = "$apiServer/api/ab/tag/update/$guid";
       var headers = Map<String, String>.of(accountHeaders);
       headers['Content-Type'] = "application/json";
       final body = jsonEncode({
@@ -2007,7 +1641,7 @@ class Ab extends BaseAb {
   Future<bool> deleteTag(String tag) async {
     try {
       final (apiServer, accountHeaders) = await getAccountHttpContext();
-      final api = "$apiServer/api/ab/tag/${profile.guid}";
+      final api = "$apiServer/api/ab/tag/$guid";
       var headers = Map<String, String>.of(accountHeaders);
       headers['Content-Type'] = "application/json";
       final body = jsonEncode([tag]);
@@ -2047,16 +1681,6 @@ class DummyAb extends BaseAb {
   }
 
   @override
-  bool canWrite() {
-    return false;
-  }
-
-  @override
-  bool fullControl() {
-    return false;
-  }
-
-  @override
   Future<bool> changeAlias({required String id, required String alias}) async {
     return false;
   }
@@ -2069,11 +1693,6 @@ class DummyAb extends BaseAb {
   @override
   Future<bool> changePersonalHashPassword(String id, String hash,
       {String? accountBinding}) async {
-    return false;
-  }
-
-  @override
-  Future<bool> changeSharedPassword(String id, String password) async {
     return false;
   }
 
@@ -2111,14 +1730,6 @@ class DummyAb extends BaseAb {
   Future<bool> setTagColor(String tag, Color color) async {
     return false;
   }
-
-  @override
-  AbProfile? sharedProfile() {
-    return null;
-  }
-
-  @override
-  void setSharedProfile(AbProfile profile) {}
 
   @override
   Future<void> syncFromRecent(List<Peer> recents,

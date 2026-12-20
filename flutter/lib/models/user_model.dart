@@ -8,11 +8,22 @@ import 'package:flutter_hbb/models/ab_model.dart';
 import 'package:get/get.dart';
 
 import '../common.dart';
+import '../consts.dart';
 import '../utils/http_service.dart' as http;
 import 'model.dart';
 import 'platform_model.dart';
 
 bool refreshingUser = false;
+
+/// One view of the signed-in account, bound to the session that loaded it.
+class AccountOverview {
+  final String _api;
+  final String _token;
+  final int _generation;
+  final Map<String, dynamic> info;
+
+  AccountOverview._(this._api, this._token, this._generation, this.info);
+}
 
 class UserModel {
   final RxString email = ''.obs;
@@ -313,6 +324,98 @@ class UserModel {
       await pending;
     } finally {
       _pendingAccountWrite = null;
+    }
+  }
+
+  Future<AccountOverview> loadAccountOverview() async {
+    final generation = _loginGeneration;
+    final [api, token] = await bind.mainAccountRequestContext();
+    if (token.isEmpty ||
+        !isLogin ||
+        generation != _loginGeneration ||
+        _serverChanges != 0) {
+      throw RequestException(0, 'Please try later');
+    }
+    final response = await http.get(Uri.parse('$api/api/user/info?overview=1'),
+        headers: {'Authorization': 'Bearer $token'});
+    if (response.statusCode == 401) {
+      refreshCurrentUser(reloadOtherModels: false);
+    }
+    if (response.statusCode != 200 || generation != _loginGeneration) {
+      throw RequestException(response.statusCode, 'network_error_tip');
+    }
+    final data = jsonDecode(decode_http_response(response));
+    if (data['email'] != email.value ||
+        data['info'] is! Map<String, dynamic> ||
+        data['info']['devices'] is! int ||
+        data['info']['entries'] is! int ||
+        data['info']['tags'] is! int ||
+        data['info']['password_set'] is! bool ||
+        data['info']['recent_logins'] is! List) {
+      throw RequestException(0, 'Not available');
+    }
+    final user = UserPayload.fromJson(data);
+    if (user.nickname != nickname.value || user.avatar != avatar.value) {
+      await _writeAccountState(
+        () =>
+            generation == _loginGeneration &&
+            bind.mainGetLocalOption(key: 'access_token') == token,
+        () => _parseAndUpdateUser(user),
+      );
+    }
+    return AccountOverview._(api, token, generation, data['info']);
+  }
+
+  Future<void> updateAccount(AccountOverview account,
+      {String? newNickname, String? oldPassword, String? newPassword}) async {
+    bool current() =>
+        _serverChanges == 0 &&
+        _loginGeneration == account._generation &&
+        isLogin &&
+        bind.mainGetLocalOption(key: 'access_token') == account._token;
+    if (!current()) throw RequestException(0, 'Please try later');
+    final language = bind.mainGetLocalOption(key: kCommConfKeyLang);
+    final headers = <String, String>{
+      'Authorization': 'Bearer ${account._token}',
+      'Content-Type': 'application/json',
+      'Accept-Language': language.isEmpty
+          ? localeName.toString().replaceAll('_', '-')
+          : language,
+    };
+    final base = '${account._api}/api/user';
+    final response = newNickname != null
+        ? await http.put(Uri.parse('$base/profile'),
+            headers: headers, body: jsonEncode({'nickname': newNickname}))
+        : await http.post(Uri.parse('$base/change-password'),
+            headers: headers,
+            body: jsonEncode({
+              'old_password': oldPassword ?? '',
+              'new_password': newPassword
+            }));
+    if (!current()) throw RequestException(0, 'Please try later');
+    if (response.statusCode == 401) {
+      refreshCurrentUser(reloadOtherModels: false);
+    }
+    final data = jsonDecode(decode_http_response(response));
+    if (response.statusCode != 200 ||
+        data['error'] != null ||
+        (data['code'] ?? 0) != 0) {
+      throw RequestException(
+          response.statusCode, data['error'] ?? data['message'] ?? 'Failed');
+    }
+    if (newNickname != null) {
+      final user = UserPayload.fromJson(data);
+      if (user.email != email.value || user.nickname != newNickname) {
+        throw RequestException(0, 'Failed');
+      }
+      await _writeAccountState(current, () => _parseAndUpdateUser(user));
+    } else {
+      if (data['code'] != 0) throw RequestException(0, 'Failed');
+      // The server has already revoked every session, including this one.
+      await _writeAccountState(current, () async {
+        _loginGeneration++;
+        await reset(resetOther: true);
+      });
     }
   }
 

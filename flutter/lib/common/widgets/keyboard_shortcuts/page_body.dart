@@ -28,6 +28,11 @@ import 'package:flutter/material.dart';
 
 import '../../../common.dart';
 import '../../../consts.dart';
+import '../../../desktop/capylink_ui/main_window.dart';
+import '../../../desktop/capylink_ui/menu.dart';
+import '../../../desktop/capylink_ui/peer_dialog.dart';
+import '../../../desktop/capylink_ui/session_dialog.dart';
+import '../../../desktop/capylink_ui/settings.dart';
 import '../../../models/platform_model.dart';
 import '../../../models/shortcut_model.dart';
 import 'display.dart';
@@ -194,15 +199,28 @@ class KeyboardShortcutsPageBodyState extends State<KeyboardShortcutsPageBody> {
   Future<void> resetToDefaultsWithConfirm() async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(translate('Reset to defaults')),
-        content: Text(translate('shortcut-reset-confirm-tip')),
-        actions: [
-          dialogButton('Cancel',
-              onPressed: () => Navigator.of(ctx).pop(false), isOutline: true),
-          dialogButton('OK', onPressed: () => Navigator.of(ctx).pop(true)),
-        ],
-      ),
+      builder: (ctx) {
+        final title = translate('Reset to defaults');
+        final content = Text(translate('shortcut-reset-confirm-tip'));
+        void cancel() => Navigator.of(ctx).pop(false);
+        void confirm() => Navigator.of(ctx).pop(true);
+        if (isDesktop) {
+          return PeerDialog(
+            title: title,
+            content: content,
+            onCancel: cancel,
+            onSubmit: confirm,
+          );
+        }
+        return AlertDialog(
+          title: Text(title),
+          content: content,
+          actions: [
+            dialogButton('Cancel', onPressed: cancel, isOutline: true),
+            dialogButton('OK', onPressed: confirm),
+          ],
+        );
+      },
     );
     if (confirmed == true) {
       await _resetToDefaults();
@@ -217,7 +235,9 @@ class KeyboardShortcutsPageBodyState extends State<KeyboardShortcutsPageBody> {
     final theme = Theme.of(context);
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: widget.compact
+          ? const EdgeInsets.symmetric(vertical: 16)
+          : const EdgeInsets.all(16),
       children: [
         if (widget.headerBanner != null) ...[
           widget.headerBanner!,
@@ -236,25 +256,24 @@ class KeyboardShortcutsPageBodyState extends State<KeyboardShortcutsPageBody> {
               (v) => _setPassThrough(v),
             ),
         ],
-        const SizedBox(height: 8),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: Text(
-            translate('shortcut-page-description'),
-            style: TextStyle(color: theme.hintColor),
+        if (widget.compact)
+          capyLinkSessionTip(context, 'shortcut-page-description')
+        else ...[
+          const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Text(
+              translate('shortcut-page-description'),
+              style: TextStyle(color: theme.hintColor),
+            ),
           ),
-        ),
-        const SizedBox(height: 16),
+          const SizedBox(height: 16),
+        ],
         // Bindings list and configuration entry only show when shortcuts are
         // enabled — there is nothing to configure while the matcher is off.
         if (enabled)
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (final group in _groupsForCurrentPlatform())
-                _buildGroup(context, group),
-            ],
-          ),
+          for (final group in _groupsForCurrentPlatform())
+            _buildGroup(context, group),
       ],
     );
   }
@@ -284,34 +303,33 @@ class KeyboardShortcutsPageBodyState extends State<KeyboardShortcutsPageBody> {
     );
   }
 
-  // One indent unit per nesting level. Both "top item under top heading"
-  // and "subgroup heading under top group" are *one* level deeper than the
-  // top heading, so they share this indent — meaning a top-level direct
-  // item and a sibling subgroup heading line up at exactly the same x.
-  // Subgroup items are *two* levels deeper.
+  // Desktop sections align direct entries with their heading. Mobile lists
+  // add one indent level. Subgroup entries indent once more on both.
   static const double _kIndentStep = 16.0;
+  double get _entryIndent => widget.compact ? 0 : _kIndentStep;
 
-  /// Top-level group: heading at zero indent, then walk `children` in
-  /// declaration order. Direct entries get [_kIndentStep] of indent so
-  /// they read as "items under this heading"; subgroup headings sit at
-  /// the same indent (a subgroup is a sibling of the direct items, just
-  /// with its own nested entries below).
   Widget _buildGroup(BuildContext context, KeyboardShortcutActionGroup group) {
+    final rows = [
+      for (final child in group.children)
+        switch (child) {
+          KeyboardShortcutActionEntry() => Padding(
+              padding: EdgeInsets.only(left: _entryIndent),
+              child: _buildEntryRow(context, child),
+            ),
+          KeyboardShortcutActionSubgroup() => _buildSubgroup(context, child),
+        },
+    ];
+    if (widget.compact) {
+      return CapyLinkSettingsSection(
+          title: translate(group.titleKey), children: rows);
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const SizedBox(height: 12),
         _buildHeading(context, group.titleKey, isSub: false),
         const SizedBox(height: 4),
-        for (final child in group.children)
-          switch (child) {
-            KeyboardShortcutActionEntry() => Padding(
-                padding: const EdgeInsets.only(left: _kIndentStep),
-                child: _buildEntryRow(context, child),
-              ),
-            KeyboardShortcutActionSubgroup() =>
-              _buildSubgroup(context, child),
-          },
+        ...rows,
       ],
     );
   }
@@ -326,10 +344,7 @@ class KeyboardShortcutsPageBodyState extends State<KeyboardShortcutsPageBody> {
         const SizedBox(height: 4),
         for (final entry in subgroup.entries)
           Padding(
-            // Two indent steps: one for "subgroup heading is nested under
-            // top heading" (matches the heading's own indent) and one for
-            // "this entry is under the subgroup heading".
-            padding: const EdgeInsets.only(left: _kIndentStep * 2),
+            padding: EdgeInsets.only(left: _entryIndent + _kIndentStep),
             child: _buildEntryRow(context, entry),
           ),
       ],
@@ -338,6 +353,13 @@ class KeyboardShortcutsPageBodyState extends State<KeyboardShortcutsPageBody> {
 
   Widget _buildHeading(BuildContext context, String titleKey,
       {required bool isSub}) {
+    if (widget.compact) {
+      return Text(translate(titleKey),
+          style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+              ));
+    }
     // Subgroup heading nests one step under the top heading — same indent
     // as a top-level direct item, so the two line up at the same x.
     final indent = isSub ? _kIndentStep : 0.0;
@@ -372,39 +394,56 @@ class KeyboardShortcutsPageBodyState extends State<KeyboardShortcutsPageBody> {
   Widget _buildCompactRow(
       BuildContext context, KeyboardShortcutActionEntry entry) {
     final shortcut = ShortcutDisplay.formatFor(entry.id, requireEnabled: false);
-    final hasBinding = shortcut != null;
+    final palette = CapyLinkMenu(context);
+    final muted = palette.dark ? Colors.white70 : const Color(0xff596579);
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(
         children: [
           Expanded(
-            flex: 5,
-            child: Text(translate(entry.labelKey)),
+            child: Text(translate(entry.labelKey),
+                style: palette.theme.textTheme.bodyMedium),
           ),
+          const SizedBox(width: 12),
           Expanded(
-            flex: 4,
-            child: Text(
-              shortcut ?? '—',
-              style: TextStyle(
-                fontFamily: defaultTargetPlatform == TargetPlatform.windows
-                    ? 'Consolas'
-                    : 'monospace',
-                color: hasBinding ? null : Theme.of(context).hintColor,
-              ),
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: shortcut == null
+                  ? Text('—', style: TextStyle(color: muted))
+                  : Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: palette.dark
+                            ? Colors.white10
+                            : const Color(0xfff6f8fb),
+                        border: Border.all(color: palette.border),
+                        borderRadius: capyButtonCorners,
+                      ),
+                      child:
+                          Text(shortcut, style: const TextStyle(fontSize: 13)),
+                    ),
             ),
           ),
+          const SizedBox(width: 12),
           IconButton(
             tooltip: widget.editButtonHint ?? translate('Edit'),
             onPressed: () => _onEdit(entry),
             icon: const Icon(Icons.edit_outlined, size: 18),
+            color: palette.accent,
+            visualDensity: VisualDensity.compact,
+            splashRadius: 16,
           ),
           SizedBox(
-            width: 40,
-            child: hasBinding
+            width: 36,
+            child: shortcut != null
                 ? IconButton(
                     tooltip: translate('Clear'),
                     onPressed: () => _onClear(entry),
                     icon: const Icon(Icons.close, size: 18),
+                    color: muted,
+                    visualDensity: VisualDensity.compact,
+                    splashRadius: 16,
                   )
                 : const SizedBox.shrink(),
           ),

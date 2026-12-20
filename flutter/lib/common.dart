@@ -9,6 +9,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common/formatter/id_formatter.dart';
+import 'package:flutter_hbb/desktop/capylink_ui/peer_dialog.dart';
+import 'package:flutter_hbb/desktop/capylink_ui/session_dialog.dart';
 import 'package:flutter_hbb/desktop/widgets/refresh_wrapper.dart';
 import 'package:flutter_hbb/desktop/widgets/tabbar_widget.dart';
 import 'package:flutter_hbb/main.dart';
@@ -83,6 +85,11 @@ const double _kPositionEpsilon = 1e-6;
 
 bool get isMainDesktopWindow =>
     desktopType == DesktopType.main || desktopType == DesktopType.cm;
+
+bool get _isDesktopToolSession =>
+    desktopType == DesktopType.fileTransfer ||
+    desktopType == DesktopType.terminal ||
+    desktopType == DesktopType.portForward;
 
 /// Check if the app is running with single view mode.
 bool isSingleViewApp() {
@@ -746,7 +753,7 @@ Future<void> windowOnTop(int? id) async {
   }
 }
 
-typedef DialogBuilder = CustomAlertDialog Function(
+typedef DialogBuilder = Widget Function(
     StateSetter setState, void Function([dynamic]) close, BuildContext context);
 
 class Dialog<T> {
@@ -779,6 +786,9 @@ class OverlayKeyState {
 }
 
 class OverlayDialogManager {
+  OverlayDialogManager({this.session});
+
+  final WeakReference<FFI>? session;
   final Map<String, Dialog> _dialogs = {};
   var _overlayKeyState = OverlayKeyState();
   int _tagCount = 0;
@@ -898,6 +908,27 @@ class OverlayDialogManager {
         if (onCancel != null) {
           onCancel();
         }
+      }
+
+      if (isDesktop &&
+          !isMainDesktopWindow &&
+          (onCancel != null || _isDesktopToolSession)) {
+        return CapyLinkSessionDialog(
+          manager: this,
+          title: text,
+          icon: switch (desktopType) {
+            DesktopType.viewCamera => Icons.videocam_outlined,
+            DesktopType.terminal => Icons.terminal_rounded,
+            DesktopType.portForward => Icons.compare_arrows_rounded,
+            _ => Icons.desktop_windows_outlined,
+          },
+          progress: true,
+          actions: [
+            if (showCancel)
+              dialogButton('Cancel', onPressed: cancel, isOutline: true),
+          ],
+          onCancel: showCancel ? cancel : null,
+        );
       }
 
       return CustomAlertDialog(
@@ -1077,17 +1108,20 @@ class CustomAlertDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // request focus
-    FocusScopeNode scopeNode = FocusScopeNode();
+    // A session overlay must take focus even when the remote view has it.
+    final scopeNode = FocusScopeNode();
     Future.delayed(Duration.zero, () {
-      if (!scopeNode.hasFocus) scopeNode.requestFocus();
+      if (scopeNode.context != null && !scopeNode.hasFocus) {
+        scopeNode.requestFocus();
+      }
     });
     bool tabTapped = false;
     if (isAndroid) gFFI.invokeMethod("enable_soft_keyboard", true);
 
     return FocusScope(
       node: scopeNode,
-      autofocus: true,
+      // Avoid queuing a second focus request when reopening a desktop dialog.
+      autofocus: !isDesktop,
       onKey: (node, key) {
         if (key.logicalKey == LogicalKeyboardKey.escape) {
           if (key is RawKeyDownEvent) {
@@ -1110,18 +1144,19 @@ class CustomAlertDialog extends StatelessWidget {
         return KeyEventResult.ignored;
       },
       child: AlertDialog(
-          scrollable: true,
-          title: title,
-          content: ConstrainedBox(
-            constraints: contentBoxConstraints,
-            child: content,
-          ),
-          actions: actions,
-          titlePadding: titlePadding ?? MyTheme.dialogTitlePadding(),
-          contentPadding:
-              MyTheme.dialogContentPadding(actions: actions is List),
-          actionsPadding: MyTheme.dialogActionsPadding(),
-          buttonPadding: MyTheme.dialogButtonPadding),
+              scrollable: true,
+              title: title,
+              content: ConstrainedBox(
+                constraints: contentBoxConstraints,
+                child: content,
+              ),
+              actions: capyLinkDialogActions(context, actions),
+              titlePadding: titlePadding ?? MyTheme.dialogTitlePadding(),
+              contentPadding:
+                  MyTheme.dialogContentPadding(actions: actions is List),
+              actionsPadding: MyTheme.dialogActionsPadding(),
+              buttonPadding: MyTheme.dialogButtonPadding)
+          .withCapyLinkTheme(context),
     );
   }
 }
@@ -1176,6 +1211,7 @@ void msgBox(SessionID sessionId, String type, String title, String text,
     ReconnectHandle? reconnect,
     int? reconnectTimeout,
     VoidCallback? onSubmit,
+    IconData? desktopIcon,
     int? submitTimeout}) {
   dialogManager.dismissAll();
   if (type.contains('insecure-connection')) {
@@ -1200,21 +1236,28 @@ void msgBox(SessionID sessionId, String type, String title, String text,
       dialogManager.dismissAll();
     }
 
+    final actions = [
+      dialogButton('Continue', onPressed: continueSession, isOutline: true),
+      dialogButton('Disconnect', onPressed: closeSession),
+    ];
     dialogManager.show(
-      (setState, close, context) => CustomAlertDialog(
-        title: null,
-        content: SelectionArea(child: msgboxContent(type, title, text)),
-        actions: [
-          dialogButton(
-            'Continue',
-            onPressed: continueSession,
-            isOutline: true,
-          ),
-          dialogButton('Disconnect', onPressed: closeSession),
-        ],
-        onSubmit: closeSession,
-        onCancel: closeSession,
-      ),
+      (setState, close, context) => isDesktop
+          ? CapyLinkSessionDialog(
+              manager: dialogManager,
+              title: translate(title),
+              icon: Icons.gpp_bad_outlined,
+              error: true,
+              children: [createDialogContent(msgboxText(text))],
+              actions: actions,
+              onSubmit: closeSession,
+              onCancel: closeSession,
+            )
+          : CustomAlertDialog(
+              content: SelectionArea(child: msgboxContent(type, title, text)),
+              actions: actions,
+              onSubmit: closeSession,
+              onCancel: closeSession,
+            ),
       tag: '$sessionId-$type-$title-$text-$link',
     );
     return;
@@ -1244,6 +1287,10 @@ void msgBox(SessionID sessionId, String type, String title, String text,
     }
   }
 
+  final canReconnect = reconnect != null &&
+      title == 'Connection Error' &&
+      reconnectTimeout != null;
+  final desktopRetry = isDesktop && canReconnect;
   if (type != "connecting" && type != "success" && !type.contains("nook")) {
     hasOk = true;
     late final Widget btn;
@@ -1251,11 +1298,13 @@ void msgBox(SessionID sessionId, String type, String title, String text,
       btn = _CountDownButton(
         text: 'OK',
         second: submitTimeout,
+        isOutline: desktopIcon == null,
         onPressed: submit,
         submitOnTimeout: true,
       );
     } else {
-      btn = dialogButton('OK', onPressed: submit);
+      btn = dialogButton(desktopRetry ? 'Close' : 'OK',
+          onPressed: submit, isOutline: desktopRetry);
     }
     buttons.insert(0, btn);
   }
@@ -1273,13 +1322,12 @@ void msgBox(SessionID sessionId, String type, String title, String text,
           dialogManager.dismissAll();
         }));
   }
-  if (reconnect != null &&
-      title == "Connection Error" &&
-      reconnectTimeout != null) {
+  if (canReconnect) {
     // `enabled` is used to disable the dialog button once the button is clicked.
     final enabled = true.obs;
     final button = Obx(() => _CountDownButton(
           text: 'Reconnect',
+          isOutline: !desktopRetry,
           second: reconnectTimeout,
           onPressed: enabled.isTrue
               ? () {
@@ -1289,19 +1337,46 @@ void msgBox(SessionID sessionId, String type, String title, String text,
                 }
               : null,
         ));
-    buttons.insert(0, button);
+    buttons.insert(desktopRetry ? buttons.length : 0, button);
   }
   if (link.isNotEmpty) {
     buttons.insert(0, dialogButton('JumpLink', onPressed: jumplink));
   }
   dialogManager.show(
-    (setState, close, context) => CustomAlertDialog(
-      title: null,
-      content: SelectionArea(child: msgboxContent(type, title, text)),
-      actions: buttons,
-      onSubmit: hasOk ? submit : null,
-      onCancel: hasCancel == true ? cancel : null,
-    ),
+    (setState, close, context) {
+      final connectionError =
+          title == 'Connection Error' || title == 'Login Error';
+      final inSession = (_isDesktopToolSession ||
+              desktopType == DesktopType.remote ||
+              desktopType == DesktopType.viewCamera) &&
+          dialogManager.session?.target?.ffiModel.pi.isSet.value == true;
+      if (isDesktop && (desktopIcon != null || connectionError || inSession)) {
+        final error = connectionError ||
+            type.contains('error') ||
+            (_isDesktopToolSession && title == 'Error');
+        return CapyLinkSessionDialog(
+          manager: desktopIcon == null ? dialogManager : null,
+          title: translate(title),
+          icon: desktopIcon ??
+              (error
+                  ? Icons.error_outline_rounded
+                  : type.contains('success')
+                      ? Icons.check_circle_outline_rounded
+                      : Icons.info_outline_rounded),
+          error: error,
+          children: [createDialogContent(msgboxText(text))],
+          actions: buttons,
+          onSubmit: hasOk ? submit : null,
+          onCancel: hasCancel == true ? cancel : null,
+        );
+      }
+      return CustomAlertDialog(
+        content: SelectionArea(child: msgboxContent(type, title, text)),
+        actions: buttons,
+        onSubmit: hasOk ? submit : null,
+        onCancel: hasCancel == true ? cancel : null,
+      );
+    },
     tag: '$sessionId-$type-$title-$text-$link',
   );
 }
@@ -1344,28 +1419,27 @@ Widget msgboxIcon(String type) {
   return Offstage();
 }
 
+String msgboxText(String text) {
+  if (text.indexOf('Failed') == 0 && text.indexOf(': ') > 0) {
+    List<String> words = text.split(': ');
+    for (var i = 0; i < words.length; ++i) {
+      words[i] = translate(words[i]);
+    }
+    text = words.join(': ');
+  } else {
+    List<String> words = text.split(' ');
+    if (words.length > 1 && words[0].endsWith('_tip')) {
+      final rest = text.substring(words[0].length + 1);
+      text = '${translate(words[0])} ${translate(rest)}';
+    } else {
+      text = translate(text);
+    }
+  }
+  return text;
+}
+
 // title should be null
 Widget msgboxContent(String type, String title, String text) {
-  String translateText(String text) {
-    if (text.indexOf('Failed') == 0 && text.indexOf(': ') > 0) {
-      List<String> words = text.split(': ');
-      for (var i = 0; i < words.length; ++i) {
-        words[i] = translate(words[i]);
-      }
-      text = words.join(': ');
-    } else {
-      List<String> words = text.split(' ');
-      if (words.length > 1 && words[0].endsWith('_tip')) {
-        words[0] = translate(words[0]);
-        final rest = text.substring(words[0].length + 1);
-        text = '${words[0]} ${translate(rest)}';
-      } else {
-        text = translate(text);
-      }
-    }
-    return text;
-  }
-
   return Row(
     children: [
       msgboxIcon(type),
@@ -1377,7 +1451,7 @@ Widget msgboxContent(String type, String title, String text) {
               translate(title),
               style: TextStyle(fontSize: 21),
             ).marginOnly(bottom: 10),
-            createDialogContent(translateText(text)),
+            createDialogContent(msgboxText(text)),
           ],
         ),
       ),
@@ -1803,21 +1877,11 @@ Future<void> saveWindowPosition(WindowType type,
 
   switch (type) {
     case WindowType.Main:
-      // Checking `bind.isIncomingOnly()` is a simple workaround for MacOS.
-      // `await windowManager.isMaximized()` will always return true
-      // if is not resizable. The reason is unknown.
-      //
-      // `setResizable(!bind.isIncomingOnly());` in main.dart
-      isMaximized =
-          bind.isIncomingOnly() ? false : await windowManager.isMaximized();
-      if (isFullscreen || isMaximized) {
-        setPreFrame();
-      } else {
-        position = await windowManager.getPosition(
-            ignoreDevicePixelRatio: _ignoreDevicePixelRatio);
-        sz = await windowManager.getSize(
-            ignoreDevicePixelRatio: _ignoreDevicePixelRatio);
-      }
+      // A fixed-size NSWindow can report itself as zoomed even when it isn't.
+      isMaximized = false;
+      isFullscreen = false;
+      position = await windowManager.getPosition(
+          ignoreDevicePixelRatio: _ignoreDevicePixelRatio);
       break;
     default:
       final wc = WindowController.fromWindowId(windowId!);
@@ -2057,13 +2121,7 @@ Future<bool> restoreWindowPosition(WindowType type,
     debugPrint("No window position saved, trying to center the window.");
     switch (type) {
       case WindowType.Main:
-        // Center the main window only if no position is saved (on first run).
-        if (isWindows || isLinux) {
-          await windowManager.center();
-        }
-        // For MacOS, the window is already centered by default.
-        // See https://github.com/rustdesk/rustdesk/blob/9b9276e7524523d7f667fefcd0694d981443df0e/flutter/macos/Runner/Base.lproj/MainMenu.xib#L333
-        // If `<windowPositionMask>` in `<window>` is not set, the window will be centered.
+        await windowManager.center();
         break;
       default:
         // No need to change the position of a sub window if no position is saved,
@@ -2092,7 +2150,12 @@ Future<bool> restoreWindowPosition(WindowType type,
     }
   }
 
-  final size = await _adjustRestoreMainWindowSize(lpos.width, lpos.height);
+  // Saved main-window coordinates use physical pixels on Windows.
+  final size = type == WindowType.Main
+      ? (isWindows
+          ? await windowManager.getSize(ignoreDevicePixelRatio: true)
+          : mainWindowSize)
+      : await _adjustRestoreMainWindowSize(lpos.width, lpos.height);
   final offsetLeftTop = await _adjustRestoreMainWindowOffset(
     lpos.offsetWidth,
     lpos.offsetHeight,
@@ -2107,43 +2170,11 @@ Future<bool> restoreWindowPosition(WindowType type,
 
   switch (type) {
     case WindowType.Main:
-      restorePos() async {
-        if (offsetLeftTop == null) {
-          await windowManager.center();
-        } else {
-          await windowManager.setPosition(offsetLeftTop,
-              ignoreDevicePixelRatio: _ignoreDevicePixelRatio);
-        }
-      }
-      if (lpos.isMaximized == true) {
-        await restorePos();
-        if (!(bind.isIncomingOnly() || bind.isOutgoingOnly())) {
-          await windowManager.maximize();
-        }
+      if (offsetLeftTop == null) {
+        await windowManager.center();
       } else {
-        final storeSize = !bind.isIncomingOnly() || bind.isOutgoingOnly();
-        if (isWindows) {
-          if (storeSize) {
-            // We need to set the window size first to avoid the incorrect size in some special cases.
-            // E.g. There are two monitors, the left one is 100% DPI and the right one is 175% DPI.
-            // The window belongs to the left monitor, but if it is moved a little to the right, it will belong to the right monitor.
-            // After restoring, the size will be incorrect.
-            // See known issue in https://github.com/rustdesk/rustdesk/pull/9840
-            await windowManager.setSize(size,
-                ignoreDevicePixelRatio: _ignoreDevicePixelRatio);
-          }
-          await restorePos();
-          if (storeSize) {
-            await windowManager.setSize(size,
-                ignoreDevicePixelRatio: _ignoreDevicePixelRatio);
-          }
-        } else {
-          if (storeSize) {
-            await windowManager.setSize(size,
-                ignoreDevicePixelRatio: _ignoreDevicePixelRatio);
-          }
-          await restorePos();
-        }
+        await windowManager.setPosition(offsetLeftTop,
+            ignoreDevicePixelRatio: _ignoreDevicePixelRatio);
       }
       return true;
     default:
@@ -3258,22 +3289,21 @@ int versionCmp(String v1, String v2) {
 }
 
 String getWindowName({WindowType? overrideType}) {
-  final name = translate(bind.mainGetAppNameSync());
+  final name = translate(appName);
   switch (overrideType ?? kWindowType) {
-    case WindowType.Main:
-      return name;
     case WindowType.FileTransfer:
-      return "File Transfer - $name";
+      return "${translate('Transfer file')} - $name";
     case WindowType.ViewCamera:
-      return "View Camera - $name";
+      return "${translate('View camera')} - $name";
     case WindowType.PortForward:
-      return "Port Forward - $name";
+      return "${translate('TCP tunneling')} - $name";
     case WindowType.RemoteDesktop:
-      return "Remote Desktop - $name";
+      return "${translate('Remote desktop')} - $name";
+    case WindowType.Terminal:
+      return "${translate('Terminal')} - $name";
     default:
-      break;
+      return name;
   }
-  return name;
 }
 
 String getWindowNameWithId(String id, {WindowType? overrideType}) {
@@ -3305,9 +3335,11 @@ enum PermissionAuthorizeType {
   denied, // and restricted
 }
 
-Future<PermissionAuthorizeType> osxCanRecordAudio() async {
-  int res = await kMacOSPermChannel.invokeMethod("canRecordAudio");
-  print(res);
+Future<PermissionAuthorizeType?> osxMediaPermission(
+    {required bool camera}) async {
+  final res = await kMacOSPermChannel
+      .invokeMethod<int>(camera ? 'canUseCamera' : 'canRecordAudio');
+  if (res == null) return null;
   if (res > 0) {
     return PermissionAuthorizeType.authorized;
   } else if (res == 0) {
@@ -3317,8 +3349,9 @@ Future<PermissionAuthorizeType> osxCanRecordAudio() async {
   }
 }
 
-Future<bool> osxRequestAudio() async {
-  return await kMacOSPermChannel.invokeMethod("requestRecordAudio");
+Future<void> osxRequestMedia({required bool camera}) async {
+  await kMacOSPermChannel
+      .invokeMethod<bool>(camera ? 'requestCamera' : 'requestRecordAudio');
 }
 
 Widget futureBuilder(
@@ -3733,11 +3766,13 @@ class _CountDownButton extends StatefulWidget {
     required this.second,
     required this.onPressed,
     this.submitOnTimeout = false,
+    this.isOutline = true,
   }) : super(key: key);
   final String text;
   final VoidCallback? onPressed;
   final int second;
   final bool submitOnTimeout;
+  final bool isOutline;
 
   @override
   State<_CountDownButton> createState() => _CountDownButtonState();
@@ -3780,7 +3815,7 @@ class _CountDownButtonState extends State<_CountDownButton> {
     return dialogButton(
       '${translate(widget.text)} (${_countdownSeconds}s)',
       onPressed: widget.onPressed,
-      isOutline: true,
+      isOutline: widget.isOutline,
     );
   }
 }
@@ -4099,6 +4134,21 @@ Widget loadIcon(double size) {
             width: size,
             height: size,
           ));
+}
+
+Size get mainWindowSize =>
+    bind.isIncomingOnly() ? getIncomingOnlyHomeSize() : const Size(1000, 712);
+
+Future<void> setMainWindowSize(Size size) async {
+  if (isLinux) {
+    // GTK resets a non-resizable window to its initial size. Pin its geometry instead.
+    window_size.setWindowMinSize(size);
+    window_size.setWindowMaxSize(size);
+  } else if (!bind.isIncomingOnly() || kUseCompatibleUiMode) {
+    await windowManager.setMinimumSize(size);
+    await windowManager.setMaximumSize(size);
+  }
+  await windowManager.setSize(size);
 }
 
 var imcomingOnlyHomeSize = Size(280, 300);

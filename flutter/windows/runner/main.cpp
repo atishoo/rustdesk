@@ -96,7 +96,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
         command_line_arguments.end());
   }
 
-  std::wstring app_name = L"capylink";
+  std::wstring app_name = L"\u5361\u76ae\u8fdc\u63a7";
   FUNC_CAPYLINK_GET_APP_NAME get_capylink_app_name = (FUNC_CAPYLINK_GET_APP_NAME)GetProcAddress(hInstance, "get_capylink_app_name");
   if (get_capylink_app_name) {
     wchar_t app_name_buffer[512] = {0};
@@ -192,9 +192,9 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   std::wstring window_title;
   if (is_cm_page) {
-    window_title = app_name + L" - Connection Manager";
+    window_title = app_name + L" - \u6536\u5230\u7684\u8fde\u63a5";
   } else if (is_install_page) {
-    window_title = app_name + L" - Install";
+    window_title = L"\u5b89\u88c5 - " + app_name;
   } else {
     window_title = app_name;
   }

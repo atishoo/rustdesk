@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_hbb/desktop/capylink_ui/menu.dart';
+import 'package:flutter_hbb/desktop/capylink_ui/peer_dialog.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common/hbbs/hbbs.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
@@ -26,6 +28,7 @@ const kOpSvgList = [
   'auth0',
   'microsoft'
 ];
+const _desktopFormConstraints = BoxConstraints.tightFor(width: 400);
 const _requestingAccountAuth = 'Requesting account auth';
 const _waitingAccountAuth = 'Waiting account auth';
 
@@ -79,6 +82,11 @@ class _IconOP extends StatelessWidget {
           ? SvgPicture.asset(
               'assets/auth-$svgFile.svg',
               width: 20,
+              colorFilter: isDesktop &&
+                      svgFile == 'github' &&
+                      Theme.of(context).brightness == Brightness.dark
+                  ? const ColorFilter.mode(Colors.white, BlendMode.srcIn)
+                  : null,
             )
           : SvgPicture.string(
               icon!,
@@ -112,6 +120,27 @@ class ButtonOP extends StatelessWidget {
   Widget build(BuildContext context) {
     final branding = _oidcProviderBranding(op);
     final buttonLabel = translate("Continue with {${branding.label}}");
+    if (isDesktop) {
+      final palette = CapyLinkMenu(context);
+      return Obx(() {
+        final active = curOP.value == op;
+        return OutlinedButton(
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size(double.infinity, 38),
+            backgroundColor: active ? palette.highlight : Colors.transparent,
+            side: BorderSide(
+                color: active ? palette.accent : palette.inputBorder),
+          ),
+          onPressed:
+              curOP.value == 'capylink' || !canStartAuth() ? null : onTap,
+          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            _IconOP(op: branding.iconKey, icon: icon, margin: EdgeInsets.zero),
+            const SizedBox(width: 10),
+            Flexible(child: Text(buttonLabel, textAlign: TextAlign.center)),
+          ]),
+        );
+      });
+    }
     return Row(children: [
       Container(
         height: height,
@@ -517,7 +546,11 @@ class _WidgetOPState extends State<WidgetOP> {
                   Padding(
                     padding: const EdgeInsets.only(top: 8.0),
                     child: OidcAuthStatus(
-                      message: translate(_stateMsg),
+                      message: translate(isDesktop &&
+                              (_stateMsg == _waitingAccountAuth ||
+                                  _stateMsg == _requestingAccountAuth)
+                          ? 'Waiting'
+                          : _stateMsg),
                       browserFallbackPrompt: translate(
                         "Browser didn't open? Use the url below to sign in.",
                       ),
@@ -598,34 +631,27 @@ class LoginWidgetOP extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    var children = ops
-        .map((op) => [
-              WidgetOP(
-                config: op,
-                curOP: curOP,
-                cbLogin: cbLogin,
-                startAuth: startAuth,
-                cancelAuth: cancelAuth,
-                canStartAuth: canStartAuth,
-              ),
-              const Divider(
-                indent: 5,
-                endIndent: 5,
-              )
-            ])
-        .expand((i) => i)
-        .toList();
-    if (children.isNotEmpty) {
-      children.removeLast();
-    }
-    return SingleChildScrollView(
-        child: Container(
-            width: 200,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: children,
-            )));
+    final buttons = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < ops.length; i++) ...[
+          if (i > 0)
+            isDesktop
+                ? const SizedBox(height: 10)
+                : const Divider(indent: 5, endIndent: 5),
+          WidgetOP(
+            config: ops[i],
+            curOP: curOP,
+            cbLogin: cbLogin,
+            startAuth: startAuth,
+            cancelAuth: cancelAuth,
+            canStartAuth: canStartAuth,
+          ),
+        ],
+      ],
+    );
+    if (isDesktop) return buttons;
+    return SingleChildScrollView(child: SizedBox(width: 200, child: buttons));
   }
 }
 
@@ -657,14 +683,16 @@ class LoginWidgetUserPass extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            const SizedBox(height: 8.0),
+            if (!isDesktop) const SizedBox(height: 8.0),
             DialogTextField(
                 title: translate('Email'),
+                hintText: isDesktop ? 'name@example.com' : null,
                 controller: email,
                 focusNode: userFocusNode,
                 keyboardType: TextInputType.emailAddress,
                 prefixIcon: Icon(Icons.email_outlined),
                 errorText: emailMsg),
+            if (isDesktop) const SizedBox(height: 6),
             PasswordWidget(
               controller: pass,
               autoFocus: false,
@@ -672,27 +700,22 @@ class LoginWidgetUserPass extends StatelessWidget {
               errorText: passMsg,
             ),
             // NOT use Offstage to wrap LinearProgressIndicator
-            if (isInProgress) const LinearProgressIndicator(),
-            const SizedBox(height: 12.0),
-            FittedBox(
-                child:
-                    Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Container(
-                height: 38,
-                width: 200,
-                child: Obx(() => ElevatedButton(
-                      child: Text(
-                        translate('Login'),
-                        style: TextStyle(fontSize: 16),
-                      ),
-                      onPressed: curOP.value.isEmpty && !isInProgress
-                          ? () {
-                              onLogin();
-                            }
-                          : null,
-                    )),
-              ),
-            ])),
+            if (!isDesktop && isInProgress) const LinearProgressIndicator(),
+            SizedBox(height: isDesktop ? 16 : 12),
+            SizedBox(
+              height: 38,
+              width: isDesktop ? double.infinity : 200,
+              child: Obx(() => ElevatedButton(
+                    onPressed:
+                        curOP.value.isEmpty && !isInProgress ? onLogin : null,
+                    child: Text(
+                        translate(isDesktop && isInProgress
+                            ? 'Logging in...'
+                            : 'Login'),
+                        style:
+                            isDesktop ? null : const TextStyle(fontSize: 16)),
+                  )),
+            ),
           ],
         ));
   }
@@ -737,6 +760,7 @@ Future<bool?> _openLoginDialog() async {
   String? passwordMsg;
   var isInProgress = false;
   var dialogActive = true;
+  var awaitingCode = false;
   final oidcAuth = _OidcAuthController();
   final curOP = oidcAuth.curOP;
   // Track hover state for the close icon
@@ -761,6 +785,9 @@ Future<bool?> _openLoginDialog() async {
   Future.delayed(Duration.zero, fetchLoginOptions);
 
   final res = await gFFI.dialogManager.show<bool>((setState, close, context) {
+    // Keep the controllers for Back without stacking two visible desktop forms.
+    if (awaitingCode) return const SizedBox.shrink();
+
     email.addListener(() {
       if (emailMsg != null) {
         setState(() => emailMsg = null);
@@ -806,15 +833,19 @@ Future<bool?> _openLoginDialog() async {
               verificationCodeDialog(
                   resp.user, resp.secret, isEmailVerification);
             } else {
-              setState(() => isInProgress = false);
+              setState(() {
+                isInProgress = false;
+                awaitingCode = isDesktop;
+              });
               // Workaround for web, close the dialog first, then show the verification code dialog.
               // Otherwise, the text field will keep selecting the text and we can't input the code.
               // Not sure why this happens.
               if (isWeb && close != null) close(null);
               final res = await verificationCodeDialog(
                   resp.user, resp.secret, isEmailVerification);
+              awaitingCode = false;
               if (res == true) {
-                if (!isWeb && close != null) close(false);
+                if (!isWeb && close != null) close(true);
                 return;
               }
             }
@@ -852,7 +883,7 @@ Future<bool?> _openLoginDialog() async {
                 autoLogin: true,
                 type: HttpType.kAuthReqTypeAccount),
             isAttemptActive: () => dialogActive && context.mounted);
-        if (!context.mounted) return;
+        if (!dialogActive || !context.mounted) return;
         await handleLoginResponse(resp, close);
       } on RequestException catch (err) {
         passwordMsg = translate(err.cause);
@@ -860,13 +891,37 @@ Future<bool?> _openLoginDialog() async {
         passwordMsg = "Unknown Error: $err";
       }
       curOP.value = '';
-      if (context.mounted) setState(() => isInProgress = false);
+      if (dialogActive && context.mounted) setState(() => isInProgress = false);
     }
 
     thirdAuthWidget() => Obx(() {
           final error = loginOptionsError.value;
           final inProgress = loginOptionsInProgress.value;
           if (error != null) {
+            if (isDesktop) {
+              final message = error is RequestException && error.statusCode > 0
+                  ? "${translate('Network error')} (HTTP ${error.statusCode})"
+                  : translate('network_error_tip');
+              return Padding(
+                padding:
+                    EdgeInsets.only(top: hideAccountPasswordLogin ? 0 : 16),
+                child: inProgress
+                    ? const LinearProgressIndicator()
+                    : Row(children: [
+                        Icon(Icons.error_outline,
+                            size: 18, color: CapyLinkMenu(context).danger),
+                        const SizedBox(width: 8),
+                        Expanded(
+                            child: Tooltip(
+                                message: error.toString(),
+                                child: Text(message))),
+                        const SizedBox(width: 12),
+                        OutlinedButton(
+                            onPressed: fetchLoginOptions,
+                            child: Text(translate('Retry'))),
+                      ]),
+              );
+            }
             return Column(
               children: [
                 const SizedBox(height: 8.0),
@@ -906,18 +961,29 @@ Future<bool?> _openLoginDialog() async {
             offstage: loginOptions.isEmpty,
             child: Column(
               children: [
-                const SizedBox(
-                  height: 8.0,
-                ),
-                if (!hideAccountPasswordLogin)
-                  Center(
-                      child: Text(
-                    translate('or'),
-                    style: TextStyle(fontSize: 16),
-                  )),
-                const SizedBox(
-                  height: 8.0,
-                ),
+                if (isDesktop && !hideAccountPasswordLogin)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    child: Row(children: [
+                      const Expanded(child: Divider(height: 1)),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        child: Text(translate('or'),
+                            style: TextStyle(
+                                fontSize: 13,
+                                color: Theme.of(context).hintColor)),
+                      ),
+                      const Expanded(child: Divider(height: 1)),
+                    ]),
+                  )
+                else if (!isDesktop) ...[
+                  const SizedBox(height: 8),
+                  if (!hideAccountPasswordLogin)
+                    Center(
+                        child: Text(translate('or'),
+                            style: const TextStyle(fontSize: 16))),
+                  const SizedBox(height: 8),
+                ],
                 LoginWidgetOP(
                   ops: loginOptions
                       .map((e) => ConfigOP(op: e['name'], icon: e['icon']))
@@ -948,49 +1014,53 @@ Future<bool?> _openLoginDialog() async {
           );
         });
 
-    final title = Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          translate('Login'),
-        ).marginOnly(top: MyTheme.dialogPadding),
-        MouseRegion(
-          onEnter: (_) => setState(() => isCloseHovered = true),
-          onExit: (_) => setState(() => isCloseHovered = false),
-          child: InkWell(
-            child: Icon(
-              Icons.close,
-              size: 25,
-              // No need to handle the branch of null.
-              // Because we can ensure the color is not null when debug.
-              color: isCloseHovered
-                  ? Colors.white
-                  : Theme.of(context)
-                      .textTheme
-                      .titleLarge
-                      ?.color
-                      ?.withOpacity(0.55),
-            ),
-            onTap: onDialogCancel,
-            hoverColor: Colors.red,
-            borderRadius: BorderRadius.circular(5),
-          ),
-        ).marginOnly(top: 10, right: 15),
-      ],
-    );
-    final titlePadding = EdgeInsets.fromLTRB(MyTheme.dialogPadding, 0, 0, 0);
+    Widget mobileTitle() => Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              translate('Login'),
+            ).marginOnly(top: MyTheme.dialogPadding),
+            MouseRegion(
+              onEnter: (_) => setState(() => isCloseHovered = true),
+              onExit: (_) => setState(() => isCloseHovered = false),
+              child: InkWell(
+                child: Icon(
+                  Icons.close,
+                  size: 25,
+                  // No need to handle the branch of null.
+                  // Because we can ensure the color is not null when debug.
+                  color: isCloseHovered
+                      ? Colors.white
+                      : Theme.of(context)
+                          .textTheme
+                          .titleLarge
+                          ?.color
+                          ?.withOpacity(0.55),
+                ),
+                onTap: onDialogCancel,
+                hoverColor: Colors.red,
+                borderRadius: BorderRadius.circular(5),
+              ),
+            ).marginOnly(top: 10, right: 15),
+          ],
+        );
+    final titlePadding = isDesktop
+        ? capyLinkDialogTitlePadding
+        : const EdgeInsets.fromLTRB(MyTheme.dialogPadding, 0, 0, 0);
 
     return CustomAlertDialog(
-      title: title,
+      title: isDesktop
+          ? capyLinkDialogTitle(context, translate('Login'), onDialogCancel)
+          : mobileTitle(),
       titlePadding: titlePadding,
-      contentBoxConstraints: BoxConstraints(minWidth: 400),
+      contentBoxConstraints: isDesktop
+          ? _desktopFormConstraints
+          : const BoxConstraints(minWidth: 400),
       content: Column(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          const SizedBox(
-            height: 8.0,
-          ),
+          if (!isDesktop) const SizedBox(height: 8.0),
           if (!hideAccountPasswordLogin)
             LoginWidgetUserPass(
               email: email,
@@ -1051,7 +1121,7 @@ Future<bool?> verificationCodeDialog(
                 autoLogin: autoLogin,
                 type: HttpType.kAuthReqTypeEmailCode),
             isAttemptActive: () => dialogActive && context.mounted);
-        if (!context.mounted) return;
+        if (!dialogActive || !context.mounted) return;
 
         switch (resp.type) {
           case HttpType.kAuthResTypeToken:
@@ -1070,7 +1140,11 @@ Future<bool?> verificationCodeDialog(
         errorText = "Unknown Error: $err";
       }
 
-      if (context.mounted) setState(() => isInProgress = false);
+      if (dialogActive && context.mounted) setState(() => isInProgress = false);
+    }
+
+    void clearError() {
+      if (errorText != null) setState(() => errorText = null);
     }
 
     final codeField = isEmailVerification
@@ -1078,31 +1152,43 @@ Future<bool?> verificationCodeDialog(
             controller: code,
             errorText: errorText,
             readyCallback: onVerify,
-            onChanged: () => errorText = null,
+            onChanged: clearError,
           )
         : Dialog2FaField(
             controller: code,
             errorText: errorText,
             readyCallback: onVerify,
-            onChanged: () => errorText = null,
+            onChanged: clearError,
           );
 
     getOnSubmit() => codeField.isReady && !isInProgress ? onVerify : null;
 
     return CustomAlertDialog(
-        title: Text(translate("Verification code")),
-        contentBoxConstraints: BoxConstraints(maxWidth: 300),
+        title: Text(translate(isDesktop
+            ? (isEmailVerification ? 'Verify' : 'enter-2fa-title')
+            : 'Verification code')),
+        contentBoxConstraints: isDesktop
+            ? _desktopFormConstraints
+            : const BoxConstraints(maxWidth: 300),
         content: Column(
           children: [
-            Offstage(
-                offstage: !isEmailVerification || user?.email == null,
-                child: TextField(
-                  decoration: InputDecoration(
+            if (isEmailVerification && user?.email != null) ...[
+              if (isDesktop)
+                Row(children: [
+                  Icon(Icons.email_outlined,
+                      size: 18, color: Theme.of(context).hintColor),
+                  const SizedBox(width: 8),
+                  Expanded(child: SelectionArea(child: Text(user!.email))),
+                ])
+              else
+                TextField(
+                  decoration: const InputDecoration(
                       labelText: "Email", prefixIcon: Icon(Icons.email)),
                   readOnly: true,
                   controller: TextEditingController(text: user?.email),
-                ).workaroundFreezeLinuxMint()),
-            isEmailVerification ? const SizedBox(height: 8) : const Offstage(),
+                ).workaroundFreezeLinuxMint(),
+            ],
+            if (isEmailVerification) SizedBox(height: isDesktop ? 14 : 8),
             codeField,
             /*
             CheckboxListTile(
@@ -1149,10 +1235,31 @@ void logOutConfirmDialog() {
     }
 
     return CustomAlertDialog(
-      content: Text(translate("logout_tip")),
+      title: isDesktop ? Text(translate('Logout')) : null,
+      content: isDesktop
+          ? SizedBox(
+              width: _desktopFormConstraints.maxWidth,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(translate('logout_tip')),
+                  const SizedBox(height: 6),
+                  Text(gFFI.userModel.email.value,
+                      style: TextStyle(
+                          color: CapyLinkMenu(context).dark
+                              ? Colors.white70
+                              : Colors.black54)),
+                ],
+              ))
+          : Text(translate('logout_tip')),
       actions: [
-        dialogButton(translate("Cancel"), onPressed: close, isOutline: true),
-        dialogButton(translate("OK"), onPressed: submit),
+        dialogButton('Cancel', onPressed: close, isOutline: true),
+        dialogButton(isDesktop ? 'Logout' : 'OK',
+            onPressed: submit,
+            buttonStyle: isDesktop
+                ? ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xffd54941))
+                : null),
       ],
       onSubmit: submit,
       onCancel: close,

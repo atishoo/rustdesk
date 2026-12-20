@@ -8,8 +8,6 @@ import 'package:collection/collection.dart';
 class Peer {
   final String id;
   String hash; // personal ab hash password
-  String password; // shared ab password
-  final (String, String)? sharedPasswordSource;
   String username; // pc username
   String hostname;
   String platform;
@@ -20,7 +18,6 @@ class Peer {
   String rdpPort;
   String rdpUsername;
   bool online = false;
-  String loginName; //login username
   String note;
   bool? sameServer;
 
@@ -31,10 +28,9 @@ class Peer {
     return id;
   }
 
-  Peer.fromJson(Map<String, dynamic> json, {this.sharedPasswordSource})
+  Peer.fromJson(Map<String, dynamic> json)
       : id = json['id'] ?? '',
         hash = json['hash'] ?? '',
-        password = json['password'] ?? '',
         username = json['username'] ?? '',
         hostname = json['hostname'] ?? '',
         platform = json['platform'] ?? '',
@@ -44,7 +40,6 @@ class Peer {
         forceAlwaysRelay = json['forceAlwaysRelay'] == 'true',
         rdpPort = json['rdpPort'] ?? '',
         rdpUsername = json['rdpUsername'] ?? '',
-        loginName = json['loginName'] ?? '',
         note = json['note'] is String ? json['note'] : '',
         sameServer = json['same_server'];
 
@@ -52,7 +47,6 @@ class Peer {
     return <String, dynamic>{
       "id": id,
       "hash": hash,
-      "password": password,
       "username": username,
       "hostname": hostname,
       "platform": platform,
@@ -61,25 +55,22 @@ class Peer {
       "forceAlwaysRelay": forceAlwaysRelay.toString(),
       "rdpPort": rdpPort,
       "rdpUsername": rdpUsername,
-      'loginName': loginName,
       'note': note,
       'same_server': sameServer,
     };
   }
 
-  Map<String, dynamic> toCustomJson({required bool includingHash}) {
-    var res = <String, dynamic>{
+  Map<String, dynamic> toCustomJson() {
+    return <String, dynamic>{
+      'hash': hash,
       "id": id,
       "username": username,
       "hostname": hostname,
       "platform": platform,
       "alias": alias,
+      "note": note,
       "tags": tags,
     };
-    if (includingHash) {
-      res['hash'] = hash;
-    }
-    return res;
   }
 
   Map<String, dynamic> toGroupCacheJson() {
@@ -90,14 +81,12 @@ class Peer {
       "platform": platform,
       'alias': alias,
       'alias_row_id': aliasRowId,
-      "login_name": loginName,
     };
   }
 
   Peer({
     required this.id,
     required this.hash,
-    required this.password,
     required this.username,
     required this.hostname,
     required this.platform,
@@ -106,18 +95,15 @@ class Peer {
     required this.forceAlwaysRelay,
     required this.rdpPort,
     required this.rdpUsername,
-    required this.loginName,
     required this.note,
     this.aliasRowId,
     this.sameServer,
-    this.sharedPasswordSource,
   });
 
   Peer.loading()
       : this(
           id: '...',
           hash: '',
-          password: '',
           username: '...',
           hostname: '...',
           platform: '...',
@@ -126,13 +112,11 @@ class Peer {
           forceAlwaysRelay: false,
           rdpPort: '',
           rdpUsername: '',
-          loginName: '',
           note: '',
         );
   bool equal(Peer other) {
     return id == other.id &&
         hash == other.hash &&
-        password == other.password &&
         username == other.username &&
         hostname == other.hostname &&
         platform == other.platform &&
@@ -142,7 +126,6 @@ class Peer {
         forceAlwaysRelay == other.forceAlwaysRelay &&
         rdpPort == other.rdpPort &&
         rdpUsername == other.rdpUsername &&
-        loginName == other.loginName &&
         note == other.note;
   }
 
@@ -150,8 +133,6 @@ class Peer {
     final peer = Peer(
         id: other.id,
         hash: other.hash,
-        password: other.password,
-        sharedPasswordSource: other.sharedPasswordSource,
         username: other.username,
         hostname: other.hostname,
         platform: other.platform,
@@ -161,7 +142,6 @@ class Peer {
         forceAlwaysRelay: other.forceAlwaysRelay,
         rdpPort: other.rdpPort,
         rdpUsername: other.rdpUsername,
-        loginName: other.loginName,
         note: other.note,
         sameServer: other.sameServer);
     peer.online = other.online;

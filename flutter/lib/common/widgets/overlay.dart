@@ -7,9 +7,11 @@ import 'package:get/get.dart';
 import 'package:provider/provider.dart';
 
 import '../../consts.dart';
+import '../../desktop/capylink_ui/chat.dart';
 import '../../desktop/widgets/tabbar_widget.dart';
 import '../../models/chat_model.dart';
 import '../../models/model.dart';
+import '../formatter/id_formatter.dart';
 import 'chat_page.dart';
 
 class DraggableChatWindow extends StatelessWidget {
@@ -66,6 +68,7 @@ class DraggableChatWindow extends StatelessWidget {
                 ),
                 body: ChatPage(chatModel: chatModel),
               );
+              if (isDesktop) return FloatingChatFrame(child: child);
               return Container(
                   decoration:
                       BoxDecoration(border: Border.all(color: MyTheme.border)),
@@ -118,6 +121,20 @@ class DraggableChatWindow extends StatelessWidget {
   }
 
   Widget _buildDesktopAppBar(BuildContext context) {
+    if (isDesktop) {
+      final peer = chatModel.currentKey.peerId;
+      final host = chatModel.parent.target?.ffiModel.pi.hostname ?? '';
+      return Obx(() => DesktopChatHeader(
+            title: translate('Chat'),
+            subtitle: host.isNotEmpty
+                ? host
+                : int.tryParse(peer) == null
+                    ? null
+                    : formatID(peer),
+            onClose: chatModel.hideChatWindowOverlay,
+            focused: chatModel.isWindowFocus.value,
+          ));
+    }
     return Container(
       decoration: BoxDecoration(
           border: Border(

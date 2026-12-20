@@ -17,67 +17,60 @@ enum ComputerUseSocket {
     }
 
     @MainActor
-    static func showControls(in window: NSWindow) {
-        guard window.attachedSheet == nil else { return }
-        let enabled = service.isEnabled
-        let alert = NSAlert()
-        alert.messageText = "Local Computer Use"
-        if listenerRunning && !enabled {
-            alert.informativeText = "The local service is starting or stopping."
-            alert.addButton(withTitle: "Close")
-        } else {
-            alert.informativeText = enabled
-                ? "Disable local Computer Use and revoke the current session."
-                : "Allow local MCP clients to request a Computer Use session through RustDesk."
-            alert.addButton(withTitle: "Cancel")
-            alert.addButton(withTitle: enabled ? "Disable" : "Enable")
+    static func setEnabled(_ enabled: Bool, in window: NSWindow, completion: @escaping (String?) -> Void) {
+        guard enabled != listenerRunning else {
+            completion(nil)
+            return
         }
-        alert.beginSheetModal(for: window) { response in
-            guard response == .alertSecondButtonReturn else { return }
-            if enabled { disable() }
-            else { enable(in: window) }
+        if !enabled {
+            service.disable()
+            resetOpenComputerUseVisualCursor()
+            // Wait for the socket and lock to close before allowing another start.
+            listenerQueue.async {
+                DispatchQueue.main.async { completion(nil) }
+            }
+            return
         }
-    }
 
-    @MainActor private static func enable(in window: NSWindow) {
-        guard !listenerRunning else { return }
         approvalWindow = window
         listenerRunning = true
-        listenerQueue.async { [weak window] in
-            defer {
-                Self.service.disable()
+        service.enable()
+        listenerQueue.async {
+            var started = false
+            do {
+                try listen {
+                    started = true
+                    DispatchQueue.main.async { completion(nil) }
+                }
+            } catch {
+                let message = error.localizedDescription
+                let startupFailed = !started
                 DispatchQueue.main.async {
-                    Self.approvalWindow = nil
-                    Self.listenerRunning = false
+                    if startupFailed {
+                        completion(message)
+                    } else if let window = approvalWindow, window.isVisible, window.attachedSheet == nil {
+                        let alert = NSAlert()
+                        alert.messageText = "设备辅助控制暂不可用"
+                        alert.informativeText = message
+                        alert.addButton(withTitle: "关闭")
+                        alert.beginSheetModal(for: window)
+                    }
                 }
             }
-            do { try Self.listen() }
-            catch {
-                let message = error.localizedDescription
-                NSLog("[RustDesk] Computer Use listener: %@", message)
-                DispatchQueue.main.async { [weak window] in
-                    guard let window, window.isVisible else { return }
-                    let alert = NSAlert()
-                    alert.messageText = "Local Computer Use is unavailable"
-                    alert.informativeText = message
-                    alert.addButton(withTitle: "Close")
-                    alert.beginSheetModal(for: window)
-                }
+            service.disable()
+            DispatchQueue.main.async {
+                approvalWindow = nil
+                listenerRunning = false
             }
         }
     }
 
-    @MainActor private static func disable() {
-        service.disable()
-        resetOpenComputerUseVisualCursor()
-    }
-
-    private static func listen() throws {
+    private static func listen(onReady: () -> Void) throws {
         let uid = geteuid()
         var base = [CChar](repeating: 0, count: Int(PATH_MAX))
         let length = confstr(_CS_DARWIN_USER_TEMP_DIR, &base, base.count)
         guard length > 1, length <= base.count else {
-            throw ComputerUseFailure.message("The macOS user temporary directory is unavailable.")
+            throw ComputerUseFailure.message("无法访问 macOS 用户临时目录。")
         }
         let directory = (String(cString: base) as NSString).appendingPathComponent("rustdesk-computer-use")
         let path = directory + "/tool.sock"
@@ -85,14 +78,14 @@ enum ComputerUseSocket {
         var info = stat()
         guard lstat(directory, &info) == 0, info.st_uid == uid, info.st_mode & mode_t(S_IFMT) == mode_t(S_IFDIR),
               info.st_mode & 0o077 == 0 else {
-            throw ComputerUseFailure.message("Untrusted Computer Use directory.")
+            throw ComputerUseFailure.message("设备辅助控制目录不受信任。")
         }
         let lock = open(directory + "/server.lock", O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0o600)
         guard lock >= 0 else { throw systemError("lock open") }
         defer { close(lock) }
         if flock(lock, LOCK_EX | LOCK_NB) == -1 {
             if errno == EWOULDBLOCK {
-                throw ComputerUseFailure.message("Another RustDesk instance is already running Local Computer Use.")
+                throw ComputerUseFailure.message("另一个卡皮远控进程正在运行设备辅助控制。")
             }
             throw systemError("lock")
         }
@@ -106,7 +99,7 @@ enum ComputerUseSocket {
         address.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
         let name = Array(path.utf8CString)
         guard name.count <= MemoryLayout.size(ofValue: address.sun_path) else {
-            throw ComputerUseFailure.message("Computer Use socket path is too long.")
+            throw ComputerUseFailure.message("设备辅助控制的套接字路径过长。")
         }
         withUnsafeMutableBytes(of: &address.sun_path) { bytes in
             for (index, byte) in name.enumerated() { bytes[index] = UInt8(bitPattern: byte) }
@@ -121,7 +114,7 @@ enum ComputerUseSocket {
         defer { unlink(path) }
         guard chmod(path, 0o600) == 0 else { throw systemError("socket permissions") }
         guard Darwin.listen(listener, 4) == 0 else { throw systemError("listen") }
-        service.enable()
+        onReady()
 
         var ready = pollfd(fd: listener, events: Int16(POLLIN), revents: 0)
         while service.isEnabled {
@@ -129,7 +122,7 @@ enum ComputerUseSocket {
             if result < 0 && errno == EINTR { continue }
             if result < 0 { throw systemError("poll") }
             if result == 0 { continue }
-            if ready.revents & Int16(POLLIN) == 0 { throw ComputerUseFailure.message("Computer Use listener stopped.") }
+            if ready.revents & Int16(POLLIN) == 0 { throw ComputerUseFailure.message("设备辅助控制已停止监听。") }
             let client = accept(listener, nil, nil)
             if client < 0 {
                 if errno == EINTR { continue }
@@ -179,7 +172,7 @@ enum ComputerUseSocket {
                         if approved {
                             serve(client)
                         } else {
-                            _ = writeResponse(["ok": false, "error": "session_denied: The session was declined or could not be approved. Keep the main RustDesk window open to approve a new session."], to: client)
+                            _ = writeResponse(["ok": false, "error": "session_denied: 会话已被拒绝或未能获批。请保持卡皮远控主窗口打开，以便审批新会话。"], to: client)
                         }
                     }
                 }
@@ -208,14 +201,14 @@ enum ComputerUseSocket {
         let alert = NSAlert()
         switch origin {
         case .local:
-            alert.messageText = "Allow this local Computer Use session?"
-            alert.informativeText = "The local process with PID \(processID) requests permission to observe and control apps using RustDesk. Allow only if you started this session."
+            alert.messageText = "允许本机进程使用设备辅助控制吗？"
+            alert.informativeText = "本机进程（PID \(processID)）请求通过卡皮远控查看并操作应用。仅在你发起了这次会话时允许。"
         case .remote:
-            alert.messageText = "Allow this remote Computer Use session?"
-            alert.informativeText = "A remote caller authorized by your configured server requests permission to view app windows and screenshots and interact with apps on this Mac. Approval is for this caller's current session and ends after two minutes of inactivity. Allow only if you expect this remote session."
+            alert.messageText = "允许远程使用设备辅助控制吗？"
+            alert.informativeText = "远程调用方已获得你所配置服务器的授权，正在请求查看这台 Mac 上的应用窗口和截图，并操作应用。授权仅对该调用方的本次会话有效，连续 2 分钟无操作后自动结束。请确认这是你预期的远程会话再允许。"
         }
-        alert.addButton(withTitle: "Deny")
-        alert.addButton(withTitle: "Allow Session")
+        alert.addButton(withTitle: "拒绝")
+        alert.addButton(withTitle: "允许本次会话")
         let deadline = ProcessInfo.processInfo.systemUptime + 20
         let timeout = Timer(timeInterval: 0.25, repeats: true) { _ in
             MainActor.assumeIsolated {

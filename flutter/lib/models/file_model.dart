@@ -12,6 +12,7 @@ import 'package:flutter_hbb/web/dummy.dart'
     if (dart.library.html) 'package:flutter_hbb/web/web_unique.dart';
 
 import '../consts.dart';
+import '../desktop/capylink_ui/file_transfer.dart';
 import '../utils/android_documents.dart';
 import 'model.dart';
 import 'platform_model.dart';
@@ -222,6 +223,22 @@ class FileModel {
         (setState, Function(bool? v) close, context) {
       cancel() => close(false);
       submit() => close(true);
+      if (isDesktop) {
+        return fileConfirmDialog(
+          context,
+          manager: parent.target?.dialogManager,
+          title: title,
+          content: content,
+          identical: isIdentical,
+          remember: fileConfirmCheckboxRemember,
+          onRemember: showCheckbox
+              ? (v) => setState(() => fileConfirmCheckboxRemember = v)
+              : null,
+          submit: submit,
+          skip: () => close(null),
+          cancel: cancel,
+        );
+      }
       return CustomAlertDialog(
         title: Row(
           children: [
@@ -538,7 +555,7 @@ class FileController {
       if (requestGeneration != _directoryRequestGeneration) {
         return true;
       }
-      fd.format(isWindows, sort: sortBy.value);
+      fd.format(isWindows, sort: sortBy.value, ascending: sortAscending);
       selectedItems.reconcile(fd.entries);
       directory.value = fd;
       return true;
@@ -607,7 +624,8 @@ class FileController {
     try {
       final fd = FileDirectory.fromJson(jsonDecode(evt['value']));
       final isHomeResponse = fileFetcher.isLikelyRemoteHomeResponse(fd.path);
-      fd.format(options.value.isWindows, sort: sortBy.value);
+      fd.format(options.value.isWindows,
+          sort: sortBy.value, ascending: sortAscending);
       if (fd.id > 0) {
         final jobIndex = jobController.getJob(fd.id);
         if (jobIndex != -1) {
@@ -717,9 +735,13 @@ class FileController {
         }
       }
 
+      // Dropped folders can originate outside the visible local directory.
+      final source = isDesktop
+          ? PathUtil.dirname(item.path, options.value.isWindows)
+          : directory.value.path;
       final dirs = paths.map((path) {
-        return PathUtil.getOtherSidePath(directory.value.path, path,
-            options.value.isWindows, toPath, isWindows);
+        return PathUtil.getOtherSidePath(
+            source, path, options.value.isWindows, toPath, isWindows);
       });
 
       for (var dir in dirs) {
@@ -885,6 +907,20 @@ class FileController {
         (setState, Function(bool v) close, context) {
       cancel() => close(false);
       submit() => close(true);
+      if (isDesktop) {
+        return fileConfirmDialog(
+          context,
+          manager: isLocal ? null : dialogManager,
+          title: title,
+          content: content,
+          remember: _removeCheckboxRemember,
+          onRemember: showCheckbox
+              ? (v) => setState(() => _removeCheckboxRemember = v)
+              : null,
+          submit: submit,
+          cancel: cancel,
+        );
+      }
       return CustomAlertDialog(
         title: Row(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -974,16 +1010,16 @@ class FileController {
   }
 
   Future<void> renameAction(Entry item, bool isLocal) async {
+    final manager = dialogManager;
+    if (manager == null) return;
     final textEditingController = TextEditingController(text: item.name);
     String? errorText;
-    dialogManager?.show((setState, close, context) {
-      textEditingController.addListener(() {
-        if (errorText != null) {
-          setState(() {
-            errorText = null;
-          });
-        }
-      });
+    late StateSetter update;
+    textEditingController.addListener(() {
+      if (errorText != null) update(() => errorText = null);
+    });
+    manager.show((setState, close, context) {
+      update = setState;
       submit() async {
         final newName = textEditingController.text;
         if (newName.isEmpty || newName == item.name) {
@@ -1015,6 +1051,15 @@ class FileController {
         close();
       }
 
+      if (isDesktop) {
+        return fileNameDialog(manager,
+            local: isLocal,
+            rename: true,
+            name: textEditingController,
+            error: errorText,
+            submit: submit,
+            cancel: close);
+      }
       return CustomAlertDialog(
         content: Column(
           children: [
@@ -1766,12 +1811,12 @@ class FileDirectory {
   }
 
   // generate full path for every entry , init sort style if need.
-  format(bool isWindows, {SortBy? sort}) {
+  format(bool isWindows, {SortBy? sort, bool ascending = true}) {
     for (var entry in entries) {
       entry.path = PathUtil.join(path, entry.name, isWindows);
     }
     if (sort != null) {
-      changeSortStyle(sort);
+      changeSortStyle(sort, ascending: ascending);
     }
   }
 
@@ -1858,7 +1903,6 @@ class JobProgress {
 
   double get percent =>
       totalSize > 0 ? (finishedSize.toDouble() / totalSize) : 0.0;
-  String get percentText => '${(percent * 100).toStringAsFixed(0)}%';
 
   clear() {
     type = JobType.none;
@@ -1884,7 +1928,7 @@ class JobProgress {
       if (state == JobState.done && err == "skipped") {
         return translate("Skipped");
       }
-    } else if (type == JobType.deleteFile) {
+    } else if (type == JobType.deleteFile || type == JobType.deleteDir) {
       if (err == "cancel") {
         return translate("Cancel");
       }
@@ -1894,66 +1938,20 @@ class JobProgress {
   }
 
   String getStatus() {
-    int handledFileCount = recvJobRes ? fileNum + 1 : fileNum;
-    if (handledFileCount >= fileCount) {
-      handledFileCount = fileCount;
+    final parts = <String>[];
+    if (fileCount > 1) {
+      final current = state == JobState.done
+          ? fileCount
+          : (recvJobRes ? fileNum + 1 : fileNum).clamp(0, fileCount);
+      parts.add('$current/$fileCount ${translate("files")}');
     }
-    if (state == JobState.done) {
-      handledFileCount = fileCount;
-      finishedSize = totalSize;
+    if (totalSize > 0) {
+      final size = readableFileSize(totalSize.toDouble());
+      parts.add(state == JobState.inProgress && finishedSize > 0
+          ? '${readableFileSize(finishedSize.toDouble())} / $size'
+          : size);
     }
-    final filesStr = "$handledFileCount/$fileCount files";
-    final sizeStr = totalSize > 0 ? readableFileSize(totalSize.toDouble()) : "";
-    final sizePercentStr = totalSize > 0 && finishedSize > 0
-        ? "${readableFileSize(finishedSize.toDouble())} / ${readableFileSize(totalSize.toDouble())}"
-        : "";
-    if (type == JobType.deleteFile) {
-      return display();
-    } else if (type == JobType.deleteDir) {
-      var res = '';
-      if (state == JobState.done || state == JobState.error) {
-        res = display();
-      }
-      if (filesStr.isNotEmpty) {
-        if (res.isNotEmpty) {
-          res += " ";
-        }
-        res += filesStr;
-      }
-
-      if (sizeStr.isNotEmpty) {
-        if (res.isNotEmpty) {
-          res += ", ";
-        }
-        res += sizeStr;
-      }
-      return res;
-    } else if (type == JobType.transfer) {
-      var res = "";
-      if (state != JobState.inProgress && state != JobState.none) {
-        res += display();
-      }
-      if (filesStr.isNotEmpty) {
-        if (res.isNotEmpty) {
-          res += ", ";
-        }
-        res += filesStr;
-      }
-      if (sizeStr.isNotEmpty && state != JobState.inProgress) {
-        if (res.isNotEmpty) {
-          res += ", ";
-        }
-        res += sizeStr;
-      }
-      if (sizePercentStr.isNotEmpty && state == JobState.inProgress) {
-        if (res.isNotEmpty) {
-          res += ", ";
-        }
-        res += sizePercentStr;
-      }
-      return res;
-    }
-    return '';
+    return parts.join('  ·  ');
   }
 }
 

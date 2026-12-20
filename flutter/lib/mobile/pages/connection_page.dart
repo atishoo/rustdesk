@@ -176,11 +176,9 @@ class _ConnectionPageState extends State<ConnectionPage> {
                           platform: '',
                           tags: [],
                           hash: '',
-                          password: '',
                           forceAlwaysRelay: false,
                           rdpPort: '',
                           rdpUsername: '',
-                          loginName: '',
                           note: '',
                         );
                         _autocompleteOpts = [emptyPeer];

@@ -1686,8 +1686,9 @@ impl Client {
                                     && (pinned_rendezvous.is_some() || route_guard.is_some())
                                 {
                                     bail!(
-                                        "{}\nEnter the remote ID in the capylink client or connect through a verified WSS server.",
-                                        ph.other_failure
+                                        "{}\nEnter the remote ID in the {} client or connect through a verified WSS server.",
+                                        ph.other_failure,
+                                        crate::lang::app_display_name()
                                     );
                                 }
                                 bail!(ph.other_failure);
@@ -3612,7 +3613,6 @@ impl VideoHandler {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 enum PasswordSource {
     PersonalAb(String),
-    SharedAb(String),
     AccountCredential(String),
     Preset(Option<String>),
     Builtin,
@@ -3630,9 +3630,7 @@ impl Default for PasswordSource {
 impl PasswordSource {
     fn account_binding(&self) -> Option<&str> {
         match self {
-            Self::PersonalAb(binding)
-            | Self::AccountCredential(binding)
-            | Self::SharedAb(binding) => Some(binding),
+            Self::PersonalAb(binding) | Self::AccountCredential(binding) => Some(binding),
             _ => None,
         }
     }
@@ -3684,12 +3682,6 @@ pub(crate) fn peer_password_for_account<'a>(peer: &'a PeerConfig, owner: Option<
     } else {
         &[]
     }
-}
-
-struct SharedPassword {
-    password: String,
-    binding: String,
-    scope: Option<String>,
 }
 
 /// Login config handler for [`Client`].
@@ -3745,7 +3737,6 @@ pub struct LoginConfigHandler {
     pub selected_windows_session_id: Option<u32>,
     pub peer_info: Option<PeerInfo>,
     password_source: PasswordSource, // where the sent password comes from
-    shared_password: Option<SharedPassword>,
     pub enable_trusted_devices: bool,
     pub record_state: bool,
     pub record_permission: bool,
@@ -3773,7 +3764,6 @@ impl LoginConfigHandler {
         switch_uuid: Option<String>,
         mut force_relay: bool,
         adapter_luid: Option<i64>,
-        shared_password: Option<String>,
         conn_token: Option<String>,
         login_method: &str,
     ) {
@@ -3879,15 +3869,6 @@ impl LoginConfigHandler {
         self.switch_uuid = switch_uuid;
         self.adapter_luid = adapter_luid;
         self.selected_windows_session_id = None;
-        self.shared_password = shared_password.and_then(|input| {
-            let (password, binding) = serde_json::from_str::<(String, String)>(&input).ok()?;
-            (!password.is_empty() && crate::hbbs_http::password_account_is_current(&binding))
-                .then_some(SharedPassword {
-                    password,
-                    binding,
-                    scope: None,
-                })
-        });
         self.record_state = false;
         self.record_permission = true;
 
@@ -4776,7 +4757,6 @@ impl LoginConfigHandler {
         }
         #[cfg(feature = "flutter")]
         {
-            // sync connected password to personal ab automatically if it is not shared password
             if remember_device_password
                 && self.password_scope_matches(&config)
                 && !config.password.is_empty()
@@ -5632,9 +5612,6 @@ pub fn handle_login_error(
                 login.password.clear();
                 login.password_source = PasswordSource::Undefined;
                 login.password_revision = login.password_revision.wrapping_add(1);
-                if err == LOGIN_MSG_PASSWORD_WRONG {
-                    login.shared_password = None;
-                }
             }
         }
         if err == LOGIN_MSG_PASSWORD_EMPTY {
@@ -5833,18 +5810,6 @@ pub async fn handle_hash(
             ) {
                 credential = preset;
                 trust.entered_password = true;
-            }
-        }
-        if credential.0.is_empty() && !request_approval {
-            if let Some(shared) = &mut login.shared_password {
-                let actual = trust.password_scope.as_deref().unwrap_or_default();
-                let scope = shared.scope.get_or_insert_with(|| actual.to_owned());
-                if scope == actual && !shared.password.is_empty() {
-                    credential = (
-                        password_with_salt(&shared.password, &hash),
-                        PasswordSource::SharedAb(shared.binding.clone()),
-                    );
-                }
             }
         }
         if credential.0.is_empty() {
@@ -6082,7 +6047,9 @@ pub(crate) fn personal_ab_password_for(id: &str) -> Option<(Vec<u8>, String)> {
     if token != ab.access_token {
         return None;
     }
-    let entry = ab.ab_entries.iter().find(|entry| entry.personal())?;
+    let entry = ab.ab_entries.iter().find(|entry| {
+        entry.personal() && (entry.name == "Legacy address book") == entry.guid.is_empty()
+    })?;
     let peer = entry.peers.iter().find(|peer| peer.id == id)?;
     let password = base64::decode(&peer.hash, base64::Variant::Original).ok()?;
     (!password.is_empty()).then_some((password, binding))

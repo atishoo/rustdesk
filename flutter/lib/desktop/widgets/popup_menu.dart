@@ -127,9 +127,15 @@ class MenuConfig {
   final double dividerHeight;
   final double? boxWidth;
   final Color commonColor;
+  final Widget Function(Widget label, VoidCallback? onPressed,
+      {bool? submenuOpen})? buttonBuilder;
+  final Widget Function(String text, bool value, ValueChanged<bool>? onChanged)?
+      switchBuilder;
 
   const MenuConfig(
       {required this.commonColor,
+      this.buttonBuilder,
+      this.switchBuilder,
       this.height = kMinInteractiveDimension,
       this.dividerHeight = 16.0,
       this.boxWidth});
@@ -486,6 +492,24 @@ abstract class MenuEntrySwitchBase<T> extends MenuEntryBase<T> {
   @override
   List<mod_menu.PopupMenuEntry<T>> build(
       BuildContext context, MenuConfig conf) {
+    if (conf.switchBuilder != null && conf.buttonBuilder != null) {
+      void change(bool value) {
+        tryPop(context);
+        setOption(value);
+      }
+
+      return [
+        _MenuEntryButtonItem<T>(
+          customButton: true,
+          height: conf.height,
+          child: Obx(() => conf.buttonBuilder!(
+                conf.switchBuilder!(
+                    text, curOption.value, isEnabled ? change : null),
+                isEnabled ? () => change(!curOption.value) : null,
+              )),
+        )
+      ];
+    }
     textStyle ??= TextStyle(
             color: Theme.of(context).textTheme.titleLarge?.color,
             fontSize: MenuConfig.fontSize,
@@ -709,27 +733,29 @@ class MenuEntrySubMenu<T> extends MenuEntryBase<T> {
         dismissParentOnCanceled: dismissParentOnCanceled,
         entries: entries,
         config: conf,
-        child: Row(children: [
-          Obx(() => Text(
-                text,
-                style: super.enabled!.value
-                    ? enabledStyle(context)
-                    : disabledStyle(),
-              )),
-          Expanded(
-              child: Align(
-            alignment: Alignment.centerRight,
-            child: Transform.scale(
-              scale: arrowScale,
-              child: Obx(() => Icon(
-                    Icons.keyboard_arrow_right,
-                    color: super.enabled!.value
-                        ? Theme.of(context).unselectedWidgetColor
-                        : disabledStyle().color,
-                  )),
-            ),
-          ))
-        ]),
+        child: conf.buttonBuilder != null
+            ? Text(text)
+            : Row(children: [
+                Obx(() => Text(
+                      text,
+                      style: super.enabled!.value
+                          ? enabledStyle(context)
+                          : disabledStyle(),
+                    )),
+                Expanded(
+                    child: Align(
+                  alignment: Alignment.centerRight,
+                  child: Transform.scale(
+                    scale: arrowScale,
+                    child: Obx(() => Icon(
+                          Icons.keyboard_arrow_right,
+                          color: super.enabled!.value
+                              ? Theme.of(context).unselectedWidgetColor
+                              : disabledStyle().color,
+                        )),
+                  ),
+                ))
+              ]),
       )
     ];
   }
@@ -897,37 +923,43 @@ class _PopupSubMenuItemState<T> extends State<_PopupSubMenuItem<T>> {
     final trigger = Obx(() => MouseRegion(
           onEnter: (_) => _hoverTrigger(true),
           onExit: (_) => _hoverTrigger(false),
-          child: TextButton(
-            onPressed: widget.enabled.value ? _openSubmenu : null,
-            style: ButtonStyle(
-              shape: const MaterialStatePropertyAll(RoundedRectangleBorder()),
-              backgroundColor: MaterialStateProperty.resolveWith((states) =>
-                  !states.contains(MaterialState.disabled) &&
-                          (_submenuOpen ||
-                              states.contains(MaterialState.hovered) ||
-                              states.contains(MaterialState.focused) ||
-                              states.contains(MaterialState.pressed))
-                      ? highlight
-                      : Colors.transparent),
-              overlayColor: const MaterialStatePropertyAll(Colors.transparent),
-            ),
-            // Retain the old spacing, with one focus stop and one hover highlight.
-            child: ExcludeFocus(
-              child: TextButton(
+          child: widget.config.buttonBuilder?.call(
+                  widget.child, widget.enabled.value ? _openSubmenu : null,
+                  submenuOpen: _submenuOpen) ??
+              TextButton(
                 onPressed: widget.enabled.value ? _openSubmenu : null,
-                style: const ButtonStyle(
-                  overlayColor: MaterialStatePropertyAll(Colors.transparent),
-                  splashFactory: NoSplash.splashFactory,
+                style: ButtonStyle(
+                  shape:
+                      const MaterialStatePropertyAll(RoundedRectangleBorder()),
+                  backgroundColor: MaterialStateProperty.resolveWith((states) =>
+                      !states.contains(MaterialState.disabled) &&
+                              (_submenuOpen ||
+                                  states.contains(MaterialState.hovered) ||
+                                  states.contains(MaterialState.focused) ||
+                                  states.contains(MaterialState.pressed))
+                          ? highlight
+                          : Colors.transparent),
+                  overlayColor:
+                      const MaterialStatePropertyAll(Colors.transparent),
                 ),
-                child: Container(
-                  alignment: AlignmentDirectional.centerStart,
-                  height: widget.height,
-                  padding: widget.padding,
-                  child: widget.child,
+                // Retain the old spacing, with one focus stop and one hover highlight.
+                child: ExcludeFocus(
+                  child: TextButton(
+                    onPressed: widget.enabled.value ? _openSubmenu : null,
+                    style: const ButtonStyle(
+                      overlayColor:
+                          MaterialStatePropertyAll(Colors.transparent),
+                      splashFactory: NoSplash.splashFactory,
+                    ),
+                    child: Container(
+                      alignment: AlignmentDirectional.centerStart,
+                      height: widget.height,
+                      padding: widget.padding,
+                      child: widget.child,
+                    ),
+                  ),
                 ),
               ),
-            ),
-          ),
         ));
     return OverlayPortal(
       controller: _submenuController,
@@ -991,29 +1023,34 @@ class MenuEntryButton<T> extends MenuEntryBase<T> {
 
   Widget _buildChild(BuildContext context, MenuConfig conf) {
     super.enabled ??= true.obs;
-    return Obx(() => Container(
-        width: conf.boxWidth,
-        child: TextButton(
-          onPressed: super.enabled!.value
-              ? () {
-                  if (super.dismissOnClicked && Navigator.canPop(context)) {
-                    if (!_SubmenuScope.dismiss(context)) Navigator.pop(context);
-                    if (super.dismissCallback != null) {
-                      super.dismissCallback!();
-                    }
-                  }
-                  proc();
-                }
-              : null,
-          child: Container(
-            padding: padding,
-            alignment: AlignmentDirectional.centerStart,
-            constraints:
-                BoxConstraints(minHeight: conf.height, maxHeight: conf.height),
-            child: childBuilder(
-                super.enabled!.value ? enabledStyle(context) : disabledStyle()),
-          ),
-        )));
+    void onPressed() {
+      if (dismissOnClicked && Navigator.canPop(context)) {
+        if (!_SubmenuScope.dismiss(context)) Navigator.pop(context);
+        dismissCallback?.call();
+      }
+      proc();
+    }
+
+    return Obx(() {
+      final enabled = super.enabled!.value;
+      final label =
+          childBuilder(enabled ? enabledStyle(context) : disabledStyle());
+      if (conf.buttonBuilder != null) {
+        return conf.buttonBuilder!(label, enabled ? onPressed : null);
+      }
+      return Container(
+          width: conf.boxWidth,
+          child: TextButton(
+            onPressed: enabled ? onPressed : null,
+            child: Container(
+              padding: padding,
+              alignment: AlignmentDirectional.centerStart,
+              constraints: BoxConstraints(
+                  minHeight: conf.height, maxHeight: conf.height),
+              child: label,
+            ),
+          ));
+    });
   }
 
   @override
@@ -1023,6 +1060,7 @@ class MenuEntryButton<T> extends MenuEntryBase<T> {
       _MenuEntryButtonItem<T>(
         padding: EdgeInsets.zero,
         height: conf.height,
+        customButton: conf.buttonBuilder != null,
         child: _buildChild(context, conf),
       )
     ];
@@ -1030,7 +1068,13 @@ class MenuEntryButton<T> extends MenuEntryBase<T> {
 }
 
 class _MenuEntryButtonItem<T> extends mod_menu.PopupMenuItem<T> {
-  const _MenuEntryButtonItem({super.padding, super.height, required super.child});
+  const _MenuEntryButtonItem(
+      {super.padding,
+      super.height,
+      required super.child,
+      this.customButton = false});
+
+  final bool customButton;
 
   @override
   _MenuEntryButtonItemState<T> createState() => _MenuEntryButtonItemState<T>();
@@ -1038,6 +1082,10 @@ class _MenuEntryButtonItem<T> extends mod_menu.PopupMenuItem<T> {
 
 class _MenuEntryButtonItemState<T>
     extends mod_menu.PopupMenuItemState<T, _MenuEntryButtonItem<T>> {
+  @override
+  Widget build(BuildContext context) =>
+      widget.customButton ? widget.child! : super.build(context);
+
   // The inner button already handles keyboard activation.
   @override
   final FocusNode focusNode = FocusNode(skipTraversal: true);

@@ -5,14 +5,15 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 
 import '../../common.dart';
+import '../capylink_ui/menu.dart';
+import '../capylink_ui/session_dialog.dart';
 
 typedef KBChosenCallback = Future<bool> Function(String);
 
 const double _kImageMarginVertical = 6.0;
 const double _kImageMarginHorizontal = 10.0;
-const double _kImageBoarderWidth = 4.0;
+const double _kImageBoarderWidth = 1.0;
 const double _kImagePaddingWidth = 4.0;
-const Color _kImageBorderColor = Color.fromARGB(125, 202, 247, 2);
 const double _kBorderRadius = 6.0;
 const String _kKBLayoutTypeISO = 'ISO';
 const String _kKBLayoutTypeNotISO = 'Not ISO';
@@ -35,14 +36,15 @@ class _KBImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = CapyLinkMenu(context);
     return Obx(() {
+      final selected = chosenType.value == kbLayoutType;
       return Container(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(_kBorderRadius),
+          color: selected ? palette.highlight : null,
           border: Border.all(
-            color: chosenType.value == kbLayoutType
-                ? _kImageBorderColor
-                : Colors.transparent,
+            color: selected ? palette.accent : palette.border,
             width: _kImageBoarderWidth,
           ),
         ),
@@ -88,7 +90,8 @@ class _KBChooser extends StatelessWidget {
 
     return Column(
       children: [
-        TextButton(
+        Expanded(
+            child: TextButton(
           onPressed: () {
             onChanged(kbLayoutType);
           },
@@ -98,9 +101,10 @@ class _KBChooser extends StatelessWidget {
             chosenType: chosenType,
           ),
           style: TextButton.styleFrom(padding: EdgeInsets.zero),
-        ),
+        )),
         TextButton(
           child: Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
               Obx(() => Radio(
                     splashRadius: 0,
@@ -205,19 +209,30 @@ showKBLayoutTypeChooser(
   OverlayDialogManager dialogManager,
 ) {
   dialogManager.show((setState, close, context) {
+    final title = '${translate('Select local keyboard type')} ($localPlatform)';
+    final chooser = KBLayoutTypeChooser(
+        chosenType: KBLayoutType,
+        width: 360,
+        height: 200,
+        dividerWidth: 4.0,
+        cb: (String v) async {
+          await bind.setLocalKbLayoutType(kbLayoutType: v);
+          KBLayoutType.value = bind.getLocalKbLayoutType();
+          return v == KBLayoutType.value;
+        });
+    if (isDesktop) {
+      return CapyLinkSessionDialog(
+        manager: dialogManager,
+        title: title,
+        icon: Icons.keyboard_outlined,
+        children: [chooser],
+        actions: [dialogButton('Close', onPressed: close)],
+        onCancel: close,
+      );
+    }
     return CustomAlertDialog(
-      title:
-          Text('${translate('Select local keyboard type')} ($localPlatform)'),
-      content: KBLayoutTypeChooser(
-          chosenType: KBLayoutType,
-          width: 360,
-          height: 200,
-          dividerWidth: 4.0,
-          cb: (String v) async {
-            await bind.setLocalKbLayoutType(kbLayoutType: v);
-            KBLayoutType.value = bind.getLocalKbLayoutType();
-            return v == KBLayoutType.value;
-          }),
+      title: Text(title),
+      content: chooser,
       actions: [dialogButton('Close', onPressed: close)],
       onCancel: close,
     );

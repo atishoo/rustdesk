@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/consts.dart';
+import 'package:flutter_hbb/desktop/capylink_ui/settings.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:get/get.dart';
 
@@ -44,26 +45,66 @@ customImageQualityWidget(
     debouncerQuality.value = qualityValue.value;
   }
 
+  Widget qualitySlider() => Slider(
+        value: qualityValue.value,
+        min: kMinQuality,
+        max: moreQualityChecked.value ? kMaxMoreQuality : kMaxQuality,
+        divisions: moreQualityChecked.value
+            ? ((kMaxMoreQuality - kMinQuality) / 10).round()
+            : ((kMaxQuality - kMinQuality) / 5).round(),
+        onChanged: setQuality == null
+            ? null
+            : (double value) async {
+                qualityValue.value = value;
+                debouncerQuality.value = value;
+              },
+      );
+
+  Widget fpsSlider() => Slider(
+        value: fpsValue.value,
+        min: kMinFps,
+        max: kMaxFps,
+        divisions: ((kMaxFps - kMinFps) / 5).round(),
+        onChanged: setFps == null
+            ? null
+            : (double value) async {
+                fpsValue.value = value;
+                debouncerFps.value = value;
+              },
+      );
+
+  if (isDesktop &&
+      (desktopType == DesktopType.remote ||
+          desktopType == DesktopType.viewCamera)) {
+    Widget control(String label, String value, Widget slider) => Column(
+          children: [
+            Row(children: [
+              Expanded(child: Text(translate(label))),
+              Text(value, style: const TextStyle(fontWeight: FontWeight.w600)),
+            ]),
+            slider,
+          ],
+        );
+    return Obx(() => Column(children: [
+          control('Bitrate', '${qualityValue.value.round()}%', qualitySlider()),
+          if (showFps) control('FPS', '${fpsValue.value.round()}', fpsSlider()),
+          if (showMoreQuality)
+            CapyLinkSecurityOption(
+              label: 'More',
+              icon: Icons.high_quality_outlined,
+              value: moreQualityChecked.value,
+              onChanged: onMoreChanged,
+            ),
+        ]));
+  }
+
   return Column(
     children: [
       Obx(() => Row(
             children: [
               Expanded(
                 flex: 3,
-                child: Slider(
-                  value: qualityValue.value,
-                  min: kMinQuality,
-                  max: moreQualityChecked.value ? kMaxMoreQuality : kMaxQuality,
-                  divisions: moreQualityChecked.value
-                      ? ((kMaxMoreQuality - kMinQuality) / 10).round()
-                      : ((kMaxQuality - kMinQuality) / 5).round(),
-                  onChanged: setQuality == null
-                      ? null
-                      : (double value) async {
-                          qualityValue.value = value;
-                          debouncerQuality.value = value;
-                        },
-                ),
+                child: qualitySlider(),
               ),
               Expanded(
                   flex: 1,
@@ -116,18 +157,7 @@ customImageQualityWidget(
               children: [
                 Expanded(
                   flex: 3,
-                  child: Slider(
-                    value: fpsValue.value,
-                    min: kMinFps,
-                    max: kMaxFps,
-                    divisions: ((kMaxFps - kMinFps) / 5).round(),
-                    onChanged: setFps == null
-                        ? null
-                        : (double value) async {
-                            fpsValue.value = value;
-                            debouncerFps.value = value;
-                          },
-                  ),
+                  child: fpsSlider(),
                 ),
                 Expanded(
                     flex: 1,
@@ -180,8 +210,9 @@ customImageQualitySetting() {
 
 List<Widget> ServerConfigImportExportWidgets(
   List<TextEditingController> controllers,
-  List<RxString> errMsgs,
-) {
+  List<RxString> errMsgs, {
+  bool enabled = true,
+}) {
   import() {
     Clipboard.getData(Clipboard.kTextPlain).then((value) {
       importConfig(controllers, errMsgs, value?.text);
@@ -195,21 +226,25 @@ List<Widget> ServerConfigImportExportWidgets(
             apiServer: controllers[2].text.trim(),
             key: controllers[3].text.trim())
         .encode();
-    debugPrint("ServerConfig export: $text");
     Clipboard.setData(ClipboardData(text: text));
     showToast(translate('Export server configuration successfully'));
   }
 
   return [
-    Tooltip(
-      message: translate('Import server config'),
-      child: IconButton(
-          icon: Icon(Icons.paste, color: Colors.grey), onPressed: import),
-    ),
-    Tooltip(
-        message: translate('Export Server Config'),
-        child: IconButton(
-            icon: Icon(Icons.copy, color: Colors.grey), onPressed: export))
+    for (final (icon, label, action) in [
+      (Icons.content_paste_rounded, 'Import server config', import),
+      (Icons.copy_rounded, 'Export Server Config', export),
+    ])
+      IconButton(
+        tooltip: translate(label),
+        icon: Icon(icon),
+        constraints: isDesktop
+            ? const BoxConstraints.tightFor(width: 34, height: 34)
+            : null,
+        iconSize: isDesktop ? 18 : 24,
+        color: isDesktop ? null : Colors.grey,
+        onPressed: enabled ? action : null,
+      ),
   ];
 }
 

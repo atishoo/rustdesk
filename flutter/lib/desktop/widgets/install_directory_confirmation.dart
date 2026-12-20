@@ -5,6 +5,9 @@ import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:path/path.dart' as path;
 
+import '../capylink_ui/menu.dart';
+import '../capylink_ui/session_dialog.dart';
+
 const _nonemptyDirectoryWarning = 'install-directory-not-empty-tip';
 
 Future<bool> confirmInstallDirectory(BuildContext context,
@@ -38,16 +41,20 @@ Future<bool> _showDirectoryDialog(BuildContext context, String message,
     {bool isError = false}) async {
   final confirmed = await showDialog<bool>(
     context: context,
-    builder: (dialogContext) => AlertDialog(
-      scrollable: true,
-      title: Text(translate(isError ? 'Error' : 'Warning')),
-      content: SelectableText(message),
+    builder: (dialogContext) => CapyLinkSessionDialog(
+      title: translate(isError ? 'Error' : 'Warning'),
+      icon: isError ? Icons.error_outline_rounded : Icons.warning_amber_rounded,
+      error: true,
+      onCancel: () => Navigator.of(dialogContext).pop(false),
+      children: [SelectableText(message)],
       actions: [
         dialogButton(isError ? 'OK' : 'Cancel',
             isOutline: !isError,
             onPressed: () => Navigator.of(dialogContext).pop(false)),
         if (!isError)
           dialogButton('Continue',
+              buttonStyle: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xffd54941)),
               onPressed: () => Navigator.of(dialogContext).pop(true)),
       ],
     ),
@@ -67,7 +74,6 @@ class InstallDirectoryWarning extends StatefulWidget {
 }
 
 class _InstallDirectoryWarningState extends State<InstallDirectoryWarning> {
-  static const _spacing = 8.0;
   late final Future<bool> _needsWarning =
       _needsDirectoryWarning(widget.directoryPath);
 
@@ -79,16 +85,25 @@ class _InstallDirectoryWarningState extends State<InstallDirectoryWarning> {
         if (!snapshot.hasError && snapshot.data != true) {
           return const SizedBox.shrink();
         }
+        final palette = CapyLinkMenu(context);
+        final color = snapshot.hasError
+            ? palette.danger
+            : palette.dark
+                ? Colors.orange.shade300
+                : const Color(0xffa45100);
         return Padding(
-          padding: const EdgeInsets.symmetric(vertical: _spacing),
-          child: Text(
-              snapshot.hasError
-                  ? '${translate('Error')}: ${snapshot.error}'
-                  : translate(_nonemptyDirectoryWarning),
-              style: TextStyle(
-                  color: snapshot.hasError
-                      ? Theme.of(context).colorScheme.error
-                      : Colors.orange.shade700)),
+          padding: const EdgeInsets.only(top: 4),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(Icons.warning_amber_rounded, color: color, size: 18),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                  snapshot.hasError
+                      ? '${translate('Error')}: ${snapshot.error}'
+                      : translate(_nonemptyDirectoryWarning),
+                  style: TextStyle(color: color, fontSize: 13, height: 1.5)),
+            ),
+          ]),
         );
       },
     );

@@ -6,6 +6,7 @@ import 'package:flutter_hbb/desktop/widgets/tabbar_widget.dart';
 import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/models/terminal_model.dart';
 import 'package:flutter_hbb/models/terminal_mouse_handler.dart';
+import '../capylink_ui/session_tools.dart';
 import 'terminal_connection_manager.dart';
 
 class TerminalPage extends StatefulWidget {
@@ -51,7 +52,7 @@ class TerminalPage extends StatefulWidget {
 class _TerminalPageState extends State<TerminalPage>
     with AutomaticKeepAliveClientMixin {
   static const EdgeInsets _defaultTerminalPadding =
-      EdgeInsets.symmetric(horizontal: 5.0, vertical: 2.0);
+      EdgeInsets.symmetric(horizontal: 16, vertical: 2);
 
   late FFI _ffi;
   late TerminalModel _terminalModel;
@@ -80,9 +81,6 @@ class _TerminalPageState extends State<TerminalPage>
     _terminalModel = TerminalModel(_ffi, widget.terminalId);
     _terminalModel.onClipboardWriteBlocked = widget.onClipboardWriteBlocked;
     _terminalModel.onClipboardWriteSucceeded = widget.onClipboardWriteSucceeded;
-    debugPrint(
-        '[TerminalPage] Terminal model created for terminal ${widget.terminalId}');
-
     _terminalModel.onResizeExternal = (w, h, pw, ph) {
       _cellHeight = ph * 1.0;
 
@@ -202,34 +200,41 @@ class _TerminalPageState extends State<TerminalPage>
   Widget build(BuildContext context) {
     super.build(context);
     return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final heightPx = constraints.maxHeight;
-          return TerminalMouseInteraction(
-            _terminalModel.terminal,
-            controller: _terminalModel.terminalController,
-            focusNode: _terminalFocusNode,
-            // Note: autofocus is not used here because focus is managed manually
-            // via _onTabStateChanged() to handle tab switching properly.
-            backgroundOpacity: 1.0,
-            padding: _calculatePadding(heightPx),
-            onSecondaryTapDown: (details, offset) async {
-              final selection = _terminalModel.terminalController.selection;
-              if (selection != null) {
-                final text = _terminalModel.terminal.buffer.getText(selection);
-                _terminalModel.terminalController.clearSelection();
-                await Clipboard.setData(ClipboardData(text: text));
-              } else {
-                final data = await Clipboard.getData('text/plain');
-                final text = data?.text;
-                if (text != null) {
-                  _terminalModel.terminal.paste(text);
+      backgroundColor: terminalTheme.background,
+      bottomNavigationBar:
+          terminalStatus(_terminalModel.terminal, widget.id, widget.terminalId),
+      body: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final heightPx = constraints.maxHeight;
+            return TerminalMouseInteraction(
+              _terminalModel.terminal,
+              controller: _terminalModel.terminalController,
+              focusNode: _terminalFocusNode,
+              // Note: autofocus is not used here because focus is managed manually
+              // via _onTabStateChanged() to handle tab switching properly.
+              theme: terminalTheme,
+              textStyle: terminalStyle,
+              padding: _calculatePadding(heightPx),
+              onSecondaryTapDown: (details, offset) async {
+                final selection = _terminalModel.terminalController.selection;
+                if (selection != null) {
+                  final text =
+                      _terminalModel.terminal.buffer.getText(selection);
+                  _terminalModel.terminalController.clearSelection();
+                  await Clipboard.setData(ClipboardData(text: text));
+                } else {
+                  final data = await Clipboard.getData('text/plain');
+                  final text = data?.text;
+                  if (text != null) {
+                    _terminalModel.terminal.paste(text);
+                  }
                 }
-              }
-            },
-          );
-        },
+              },
+            );
+          },
+        ),
       ),
     );
   }

@@ -173,18 +173,18 @@ fn connect_to_rustdesk(remote: bool) -> Result<UnixStream> {
     let directory =
         Path::new(std::ffi::OsStr::from_bytes(base.to_bytes())).join("rustdesk-computer-use");
     let socket = directory.join("tool.sock");
-    let enable =
-        "Open RustDesk on macOS 14 or newer and enable Local Computer Use in Settings → General.";
-    let owner = std::fs::symlink_metadata(&directory).map_err(|_| enable)?;
+    let unavailable =
+        "请在 macOS 14 或更高版本中打开卡皮远控，检查「设置 → 常规 → 设备辅助控制」。";
+    let owner = std::fs::symlink_metadata(&directory).map_err(|_| unavailable)?;
     if owner.uid() != uid || !owner.file_type().is_dir() || owner.mode() & 0o077 != 0 {
         return Err("Untrusted Computer Use socket directory.".into());
     }
-    let endpoint = std::fs::symlink_metadata(&socket).map_err(|_| enable)?;
+    let endpoint = std::fs::symlink_metadata(&socket).map_err(|_| unavailable)?;
     if endpoint.uid() != uid || !endpoint.file_type().is_socket() || endpoint.mode() & 0o077 != 0 {
         return Err("Untrusted Computer Use socket.".into());
     }
-    let mut stream = UnixStream::connect(socket)
-        .map_err(|error| format!("{enable} Could not connect: {error}"))?;
+    let mut stream =
+        UnixStream::connect(socket).map_err(|error| format!("{unavailable}连接失败，{error}"))?;
     let (mut peer_uid, mut peer_gid) = (0, 0);
     if unsafe { getpeereid(stream.as_raw_fd(), &mut peer_uid, &mut peer_gid) } != 0
         || peer_uid != uid
@@ -192,7 +192,7 @@ fn connect_to_rustdesk(remote: bool) -> Result<UnixStream> {
         return Err("The Computer Use endpoint belongs to a different user.".into());
     }
     crate::ipc::ensure_peer_executable_matches_current_by_fd(stream.as_raw_fd(), "computer_use")
-        .map_err(|error| format!("Could not verify the RustDesk Computer Use host: {error}"))?;
+        .map_err(|error| format!("无法验证卡皮远控的设备辅助控制服务，{error}"))?;
     stream
         .set_read_timeout(Some(Duration::from_secs(30)))
         .map_err(|error| error.to_string())?;

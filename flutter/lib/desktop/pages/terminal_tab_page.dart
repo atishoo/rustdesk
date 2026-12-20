@@ -18,7 +18,8 @@ import 'package:get/get.dart';
 import '../../models/platform_model.dart';
 import 'terminal_page.dart';
 import 'terminal_connection_manager.dart';
-import '../widgets/material_mod_popup_menu.dart' as mod_menu;
+import '../capylink_ui/menu.dart';
+import '../capylink_ui/session_tools.dart';
 import '../widgets/popup_menu.dart';
 import 'package:bot_toast/bot_toast.dart';
 
@@ -161,23 +162,15 @@ class _TerminalTabPageState extends State<TerminalTabPage> {
       onClose: _handleTerminalClipboardNoticeClosed,
       toastBuilder: (_) => AnimatedBuilder(
         animation: _terminalClipboardNotice,
-        builder: (_, __) => MaterialBanner(
-          leading: const Icon(Icons.content_copy_outlined),
-          content: Text(translate(kTerminalClipboardNoticeMessageKey)),
-          actions: [
-            TextButton(
-              onPressed: _terminalClipboardNotice.canClaimAction
-                  ? _handleTerminalClipboardNegativeAction
-                  : null,
-              child: Text(translate(request.negativeActionKey)),
-            ),
-            TextButton(
-              onPressed: _terminalClipboardNotice.canClaimAction
-                  ? _handleTerminalClipboardPositiveAction
-                  : null,
-              child: Text(translate(request.actionKey)),
-            ),
-          ],
+        builder: (context, _) => terminalClipboardNotice(
+          context,
+          request,
+          onDecline: _terminalClipboardNotice.canClaimAction
+              ? _handleTerminalClipboardNegativeAction
+              : null,
+          onAccept: _terminalClipboardNotice.canClaimAction
+              ? _handleTerminalClipboardPositiveAction
+              : null,
         ),
       ),
     );
@@ -442,59 +435,31 @@ class _TerminalTabPageState extends State<TerminalTabPage> {
   }
 
   Widget _tabMenuBuilder(String peerId, CancelFunc cancelFunc) {
-    final List<MenuEntryBase<String>> menu = [];
-    const EdgeInsets padding = EdgeInsets.only(left: 8.0, right: 5.0);
-
-    // New tab menu item
-    menu.add(MenuEntryButton<String>(
-      childBuilder: (TextStyle? style) => Text(
-        translate('New tab'),
-        style: style,
+    final ffi = Get.find<FFI>(tag: 'terminal_$peerId');
+    return CapyLinkMenu(context, width: 296, switchIcon: Icons.history_rounded)
+        .attached([
+      MenuEntryButton<String>(
+        childBuilder: (_) =>
+            capyMenuLabel(Icons.add_rounded, translate('New tab')),
+        proc: () {
+          cancelFunc();
+          _addNewTerminal(peerId);
+        },
       ),
-      proc: () {
-        _addNewTerminal(peerId);
-        cancelFunc();
-        // Also try to close any BotToast overlays
-        BotToast.cleanAll();
-      },
-      padding: padding,
-    ));
-
-    menu.add(MenuEntryDivider());
-
-    menu.add(MenuEntrySwitch<String>(
-      switchType: SwitchType.scheckbox,
-      text: translate('Keep terminal sessions on disconnect'),
-      getter: () async {
-        final ffi = Get.find<FFI>(tag: 'terminal_$peerId');
-        return bind.sessionGetToggleOptionSync(
+      MenuEntryDivider<String>(),
+      MenuEntrySwitch<String>(
+        switchType: SwitchType.scheckbox,
+        text: translate('Keep terminal sessions on disconnect'),
+        getter: () async => bind.sessionGetToggleOptionSync(
           sessionId: ffi.sessionId,
           arg: kOptionTerminalPersistent,
-        );
-      },
-      setter: (bool v) async {
-        final ffi = Get.find<FFI>(tag: 'terminal_$peerId');
-        await bind.sessionToggleOption(
+        ),
+        setter: (_) => bind.sessionToggleOption(
           sessionId: ffi.sessionId,
           value: kOptionTerminalPersistent,
-        );
-      },
-      padding: padding,
-    ));
-
-    return mod_menu.PopupMenu<String>(
-      items: menu
-          .map((e) => e.build(
-                context,
-                const MenuConfig(
-                  commonColor: CustomPopupMenuTheme.commonColor,
-                  height: CustomPopupMenuTheme.height,
-                  dividerHeight: CustomPopupMenuTheme.dividerHeight,
-                ),
-              ))
-          .expand((i) => i)
-          .toList(),
-    );
+        ),
+      ),
+    ]);
   }
 
   @override
@@ -743,11 +708,11 @@ class _TerminalTabPageState extends State<TerminalTabPage> {
           tail: _buildAddButton(),
           selectedBorderColor: MyTheme.accent,
           labelGetter: DesktopTab.tablabelGetter,
-          tabMenuBuilder: (key) {
+          tabMenuBuilder: (key, cancel) {
             final parsed = _parseTabKey(key);
             if (parsed == null) return Container();
             final (peerId, _) = parsed;
-            return _tabMenuBuilder(peerId, () {});
+            return _tabMenuBuilder(peerId, cancel);
           },
         ));
     final tabWidget = isLinux

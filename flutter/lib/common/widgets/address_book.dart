@@ -1,15 +1,16 @@
 import 'dart:math';
 
 import 'package:bot_toast/bot_toast.dart';
-import 'package:dropdown_button2/dropdown_button2.dart';
 import 'package:dynamic_layouts/dynamic_layouts.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common/formatter/id_formatter.dart';
-import 'package:flutter_hbb/common/hbbs/hbbs.dart';
 import 'package:flutter_hbb/common/widgets/peer_card.dart';
 import 'package:flutter_hbb/common/widgets/peers_view.dart';
 import 'package:flutter_hbb/common/widgets/resizable_side_panel.dart';
 import 'package:flutter_hbb/consts.dart';
+import 'package:flutter_hbb/desktop/capylink_ui/main_window.dart';
+import 'package:flutter_hbb/desktop/capylink_ui/menu.dart';
+import 'package:flutter_hbb/desktop/capylink_ui/peer_dialog.dart';
 import 'package:flutter_hbb/desktop/widgets/popup_menu.dart';
 import 'package:flutter_hbb/models/ab_model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
@@ -77,33 +78,15 @@ class _AddressBookState extends State<AddressBook> {
     return ResizablePanelRow(
       children: [
         Offstage(
-            offstage: hideAbTagsPanel.value,
-            child: Container(
-              decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                      color: Theme.of(context).colorScheme.background)),
-              child: Container(
-                height: double.infinity,
-                child: Column(
-                  children: [
-                    _buildAbDropdown(),
-                    _buildTagHeader().marginOnly(
-                        left: 8.0,
-                        right: gFFI.abModel.legacyMode.value ? 8.0 : 0,
-                        top: gFFI.abModel.legacyMode.value ? 8.0 : 0),
-                    Expanded(
-                      child: Container(
-                        width: double.infinity,
-                        height: double.infinity,
-                        child: _buildTags(),
-                      ),
-                    ),
-                    _buildAbPermission(),
-                  ],
-                ),
-              ),
-            ).resizable(kOptionAbTagsPanelWidth, defaultWidth: 200)),
+          offstage: hideAbTagsPanel.value,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildTagHeader().marginOnly(left: 4, right: 4, top: 8),
+              Expanded(child: _buildTags()),
+            ],
+          ).resizable(kOptionAbTagsPanelWidth, defaultWidth: 200),
+        ),
         _buildPeersViews()
       ],
     );
@@ -126,7 +109,6 @@ class _AddressBookState extends State<AddressBook> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    _buildAbDropdown(),
                     _buildTagHeader().marginOnly(left: 8.0, right: 0),
                     Container(
                       width: double.infinity,
@@ -138,163 +120,6 @@ class _AddressBookState extends State<AddressBook> {
             ).marginOnly(bottom: 12.0)),
         _buildPeersViews()
       ],
-    );
-  }
-
-  Widget _buildAbPermission() {
-    icon(IconData data, String tooltip) {
-      return Tooltip(
-          message: translate(tooltip),
-          waitDuration: Duration.zero,
-          child: Icon(data, size: 12.0).marginSymmetric(horizontal: 2.0));
-    }
-
-    return Obx(() {
-      if (gFFI.abModel.legacyMode.value) return Offstage();
-      if (gFFI.abModel.current.isPersonal()) {
-        return Row(
-          mainAxisAlignment: MainAxisAlignment.end,
-          children: [
-            icon(Icons.cloud_off, "Personal"),
-          ],
-        );
-      } else {
-        List<Widget> children = [];
-        final rule = gFFI.abModel.current.sharedProfile()?.rule;
-        if (rule == ShareRule.read.value) {
-          children.add(
-              icon(Icons.visibility, ShareRule.desc(ShareRule.read.value)));
-        } else if (rule == ShareRule.readWrite.value) {
-          children
-              .add(icon(Icons.edit, ShareRule.desc(ShareRule.readWrite.value)));
-        } else if (rule == ShareRule.fullControl.value) {
-          children.add(icon(
-              Icons.security, ShareRule.desc(ShareRule.fullControl.value)));
-        }
-        final owner = gFFI.abModel.current.sharedProfile()?.owner;
-        if (owner != null) {
-          children.add(icon(Icons.person, "${translate("Owner")}: $owner"));
-        }
-        return Row(
-          mainAxisAlignment: MainAxisAlignment.end,
-          children: children,
-        );
-      }
-    });
-  }
-
-  Widget _buildAbDropdown() {
-    if (gFFI.abModel.legacyMode.value) {
-      return Offstage();
-    }
-    final names = gFFI.abModel.addressBookNames();
-    if (!names.contains(gFFI.abModel.currentName.value)) {
-      return Offstage();
-    }
-    // order: personal, divider, character order
-    // https://pub.dev/packages/dropdown_button2#3-dropdownbutton2-with-items-of-different-heights-like-dividers
-    final personalAddressBookName = gFFI.abModel.personalAddressBookName();
-    bool contains = names.remove(personalAddressBookName);
-    names.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
-    if (contains) {
-      names.insert(0, personalAddressBookName);
-    }
-
-    Row buildItem(String e, {bool button = false}) {
-      return Row(
-        children: [
-          Expanded(
-            child: Tooltip(
-                waitDuration: Duration(milliseconds: 500),
-                message: gFFI.abModel.translatedName(e),
-                child: Text(
-                  gFFI.abModel.translatedName(e),
-                  style: button ? null : TextStyle(fontSize: 14.0),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: button ? TextAlign.center : null,
-                )),
-          ),
-        ],
-      );
-    }
-
-    final items = names
-        .map((e) => DropdownMenuItem(value: e, child: buildItem(e)))
-        .toList();
-    var menuItemStyleData = MenuItemStyleData(height: 36);
-    if (contains && items.length > 1) {
-      items.insert(1, DropdownMenuItem(enabled: false, child: Divider()));
-      List<double> customHeights = List.filled(items.length, 36);
-      customHeights[1] = 4;
-      menuItemStyleData = MenuItemStyleData(customHeights: customHeights);
-    }
-    final TextEditingController textEditingController = TextEditingController();
-
-    final isOptFixed = isOptionFixed(kOptionCurrentAbName);
-    return DropdownButton2<String>(
-      value: gFFI.abModel.currentName.value,
-      onChanged: isOptFixed
-          ? null
-          : (value) {
-              if (value != null) {
-                gFFI.abModel.setCurrentName(value);
-                bind.setLocalFlutterOption(k: kOptionCurrentAbName, v: value);
-              }
-            },
-      customButton: Obx(() => Container(
-            height: stateGlobal.isPortrait.isFalse ? 48 : 40,
-            child: Row(children: [
-              Expanded(
-                  child:
-                      buildItem(gFFI.abModel.currentName.value, button: true)),
-              Icon(Icons.arrow_drop_down),
-            ]),
-          )),
-      underline: Container(
-        height: 0.7,
-        color: Theme.of(context).dividerColor.withOpacity(0.1),
-      ),
-      menuItemStyleData: menuItemStyleData,
-      items: items,
-      isExpanded: true,
-      isDense: true,
-      dropdownSearchData: DropdownSearchData(
-        searchController: textEditingController,
-        searchInnerWidgetHeight: 50,
-        searchInnerWidget: Container(
-          height: 50,
-          padding: const EdgeInsets.only(
-            top: 8,
-            bottom: 4,
-            right: 8,
-            left: 8,
-          ),
-          child: TextFormField(
-            expands: true,
-            maxLines: null,
-            controller: textEditingController,
-            decoration: InputDecoration(
-              isDense: true,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 10,
-                vertical: 8,
-              ),
-              hintText: translate('Search'),
-              hintStyle: const TextStyle(fontSize: 12),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-            ),
-          ).workaroundFreezeLinuxMint(),
-        ),
-        searchMatchFn: (item, searchValue) {
-          return item.value
-              .toString()
-              .toLowerCase()
-              .contains(searchValue.toLowerCase());
-        },
-      ),
     );
   }
 
@@ -325,7 +150,7 @@ class _AddressBookState extends State<AddressBook> {
         tags = gFFI.abModel.currentAbTags.toList();
       }
       tags = [kUntagged, ...tags].toList();
-      final editPermission = gFFI.abModel.current.canWrite();
+      final editPermission = gFFI.abModel.hasAddressBook;
       tagBuilder(String e) {
         return AddressBookTag(
             name: e,
@@ -421,11 +246,15 @@ class _AddressBookState extends State<AddressBook> {
   }
 
   void _showMenu(RelativeRect pos) {
-    final canWrite = gFFI.abModel.current.canWrite();
+    final canWrite = gFFI.abModel.hasAddressBook;
     final items = [
-      if (canWrite) getEntry(translate("Add ID"), addIdToCurrentAb),
-      if (canWrite) getEntry(translate("Add Tag"), abAddTag),
-      getEntry(translate("Unselect all tags"), gFFI.abModel.unsetSelectedTags),
+      if (canWrite)
+        getEntry(
+            Icons.add_to_queue_rounded, translate('Add ID'), addIdToCurrentAb),
+      if (canWrite)
+        getEntry(Icons.new_label_outlined, translate('Add Tag'), abAddTag),
+      getEntry(Icons.deselect_rounded, translate('Unselect all tags'),
+          gFFI.abModel.unsetSelectedTags),
       if (gFFI.abModel.legacyMode.value)
         sortMenuItem(), // It's already sorted after pulling down
       if (canWrite) syncMenuItem(),
@@ -433,7 +262,8 @@ class _AddressBookState extends State<AddressBook> {
       if (!gFFI.abModel.legacyMode.value && canWrite)
         MenuEntryDivider<String>(),
       if (!gFFI.abModel.legacyMode.value && canWrite)
-        getEntry(translate("ab_web_console_tip"), () async {
+        getEntry(Icons.open_in_new_rounded, translate('ab_web_console_tip'),
+            () async {
           final url = await bind.mainGetApiServer();
           if (await canLaunchUrlString(url)) {
             launchUrlString(url);
@@ -441,68 +271,38 @@ class _AddressBookState extends State<AddressBook> {
         }),
     ];
 
-    mod_menu.showMenu(
-      context: context,
-      position: pos,
-      items: items
-          .map((e) => e.build(
-              context,
-              MenuConfig(
-                  commonColor: CustomPopupMenuTheme.commonColor,
-                  height: CustomPopupMenuTheme.height,
-                  dividerHeight: CustomPopupMenuTheme.dividerHeight)))
-          .expand((i) => i)
-          .toList(),
-      elevation: 8,
-    );
+    _showAddressBookMenu(context, items, pos);
   }
 
   void addIdToCurrentAb() async {
     if (gFFI.abModel.isCurrentAbFull(true)) {
       return;
     }
-    var isInProgress = false;
-    var passwordVisible = false;
     IDTextEditingController idController = IDTextEditingController(text: '');
     TextEditingController aliasController = TextEditingController(text: '');
-    TextEditingController passwordController = TextEditingController(text: '');
     TextEditingController noteController = TextEditingController(text: '');
     final tags = List.of(gFFI.abModel.currentAbTags);
     var selectedTag = List<dynamic>.empty(growable: true).obs;
     final style = TextStyle(fontSize: 14.0);
     String? errorMsg;
-    final isCurrentAbShared = !gFFI.abModel.current.isPersonal();
 
     gFFI.dialogManager.show((setState, close, context) {
       submit() async {
-        setState(() {
-          isInProgress = true;
-          errorMsg = null;
-        });
+        if (errorMsg != null) setState(() => errorMsg = null);
         String id = idController.id;
         if (id.isEmpty) {
           // pass
         } else {
           if (gFFI.abModel.idContainByCurrent(id)) {
             setState(() {
-              isInProgress = false;
               errorMsg = translate('Already exists');
             });
             return;
           }
-          var password = '';
-          if (isCurrentAbShared) {
-            password = passwordController.text;
-          }
-          String? errMsg2 = await gFFI.abModel.addIdToCurrent(
-              id,
-              aliasController.text.trim(),
-              password,
-              selectedTag,
-              noteController.text);
+          String? errMsg2 = await gFFI.abModel.addIdToCurrent(id,
+              aliasController.text.trim(), selectedTag, noteController.text);
           if (errMsg2 != null) {
             setState(() {
-              isInProgress = false;
               errorMsg = errMsg2;
             });
             return;
@@ -516,11 +316,15 @@ class _AddressBookState extends State<AddressBook> {
 
       row({required Widget label, required Widget input}) {
         makeChild(bool isPortrait) => Row(
+              crossAxisAlignment: isDesktop
+                  ? CrossAxisAlignment.start
+                  : CrossAxisAlignment.center,
               children: [
                 !isPortrait
-                    ? ConstrainedBox(
-                        constraints: const BoxConstraints(minWidth: 100),
-                        child: label.marginOnly(right: 10))
+                    ? SizedBox(
+                        width: 100,
+                        child:
+                            label.marginOnly(right: 10, top: isDesktop ? 9 : 0))
                     : SizedBox.shrink(),
                 Expanded(
                   child: ConstrainedBox(
@@ -532,8 +336,8 @@ class _AddressBookState extends State<AddressBook> {
         return Obx(() => makeChild(stateGlobal.isPortrait.isTrue));
       }
 
-      return CustomAlertDialog(
-        title: Text(translate("Add ID")),
+      return PeerDialog(
+        title: translate('Add ID'),
         content: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -546,6 +350,7 @@ class _AddressBookState extends State<AddressBook> {
                           '*',
                           style: TextStyle(color: Colors.red, fontSize: 14),
                         ),
+                        const SizedBox(width: 4),
                         Text(
                           'ID',
                           style: style,
@@ -554,6 +359,7 @@ class _AddressBookState extends State<AddressBook> {
                     ),
                     input: Obx(() => TextField(
                           controller: idController,
+                          autofocus: isDesktop,
                           inputFormatters: [IDTextInputFormatter()],
                           decoration: InputDecoration(
                               labelText: stateGlobal.isPortrait.isFalse
@@ -576,35 +382,6 @@ class _AddressBookState extends State<AddressBook> {
                         ),
                       ).workaroundFreezeLinuxMint()),
                 ),
-                if (isCurrentAbShared)
-                  row(
-                      label: Text(
-                        translate('Password'),
-                        style: style,
-                      ),
-                      input: Obx(
-                        () => TextField(
-                          controller: passwordController,
-                          obscureText: !passwordVisible,
-                          decoration: InputDecoration(
-                            labelText: stateGlobal.isPortrait.isFalse
-                                ? null
-                                : translate('Password'),
-                            suffixIcon: IconButton(
-                              icon: Icon(
-                                  passwordVisible
-                                      ? Icons.visibility
-                                      : Icons.visibility_off,
-                                  color: MyTheme.lightTheme.primaryColor),
-                              onPressed: () {
-                                setState(() {
-                                  passwordVisible = !passwordVisible;
-                                });
-                              },
-                            ),
-                          ),
-                        ).workaroundFreezeLinuxMint(),
-                      )),
                 row(
                     label: Text(
                       translate('Note'),
@@ -634,118 +411,110 @@ class _AddressBookState extends State<AddressBook> {
                 if (gFFI.abModel.currentAbTags.isNotEmpty)
                   Align(
                     alignment: Alignment.centerLeft,
-                    child: Wrap(
-                      children: tags
-                          .map((e) => AddressBookTag(
-                              name: e,
-                              tags: selectedTag,
-                              onTap: () {
-                                if (selectedTag.contains(e)) {
-                                  selectedTag.remove(e);
-                                } else {
-                                  selectedTag.add(e);
-                                }
-                              },
-                              showActionMenu: false))
-                          .toList(growable: false),
-                    ),
+                    child:
+                        AddressBookTagPicker(tags: tags, selected: selectedTag),
                   ),
               ],
             ),
-            const SizedBox(
-              height: 4.0,
-            ),
-            if (!gFFI.abModel.current.isPersonal())
-              Row(children: [
-                Icon(Icons.info, color: Colors.amber).marginOnly(right: 4),
-                Text(
-                  translate('share_warning_tip'),
-                  style: TextStyle(fontSize: 12),
-                )
-              ]).marginSymmetric(vertical: 10),
-            // NOT use Offstage to wrap LinearProgressIndicator
-            if (isInProgress) const LinearProgressIndicator(),
           ],
         ),
-        actions: [
-          dialogButton("Cancel", onPressed: close, isOutline: true),
-          dialogButton("OK", onPressed: submit),
-        ],
         onSubmit: submit,
         onCancel: close,
       );
     });
   }
 
-  void abAddTag() async {
-    var field = "";
-    var msg = "";
-    var isInProgress = false;
-    TextEditingController controller = TextEditingController(text: field);
+  void abAddTag() {
+    final controller = TextEditingController();
     gFFI.dialogManager.show((setState, close, context) {
       submit() async {
-        setState(() {
-          msg = "";
-          isInProgress = true;
-        });
-        field = controller.text.trim();
-        if (field.isEmpty) {
-          // pass
-        } else {
-          final tags = field.trim().split(RegExp(r"[\s,;\n]+"));
-          field = tags.join(',');
+        final field = controller.text.trim();
+        if (field.isNotEmpty) {
+          final tags = field.split(RegExp(r"[\s,;\n]+"));
           for (var t in [kUntagged, translate(kUntagged)]) {
             if (tags.contains(t)) {
               BotToast.showText(
                   contentColor: Colors.red, text: 'Tag name cannot be "$t"');
-              isInProgress = false;
               return;
             }
           }
-          gFFI.abModel.addTags(tags);
-          // final currentPeers
+          await gFFI.abModel.addTags(tags);
         }
         close();
       }
 
-      return CustomAlertDialog(
-        title: Text(translate("Add Tag")),
+      return PeerDialog(
+        title: translate('Add Tag'),
         content: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(translate("whitelist_sep")),
-            const SizedBox(
-              height: 8.0,
-            ),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    maxLines: null,
-                    decoration: InputDecoration(
-                      errorText: msg.isEmpty ? null : translate(msg),
-                    ),
-                    controller: controller,
-                    autofocus: true,
-                  ).workaroundFreezeLinuxMint(),
-                ),
-              ],
-            ),
-            const SizedBox(
-              height: 4.0,
-            ),
-            // NOT use Offstage to wrap LinearProgressIndicator
-            if (isInProgress) const LinearProgressIndicator(),
+            Text(translate('whitelist_sep')),
+            const SizedBox(height: 8),
+            TextField(
+              maxLines: null,
+              controller: controller,
+              autofocus: true,
+            ).workaroundFreezeLinuxMint(),
           ],
         ),
-        actions: [
-          dialogButton("Cancel", onPressed: close, isOutline: true),
-          dialogButton("OK", onPressed: submit),
-        ],
         onSubmit: submit,
         onCancel: close,
       );
     });
+  }
+}
+
+class AddressBookTagPicker extends StatelessWidget {
+  final List<String> tags;
+  final RxList<dynamic> selected;
+
+  const AddressBookTagPicker(
+      {super.key, required this.tags, required this.selected});
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = CapyLinkMenu(context);
+    Widget option(String tag) {
+      void toggle() {
+        if (!selected.remove(tag)) selected.add(tag);
+      }
+
+      if (!isDesktop) {
+        return AddressBookTag(
+            name: tag, tags: selected, showActionMenu: false, onTap: toggle);
+      }
+      return Obx(() {
+        final active = selected.contains(tag);
+        return Semantics(
+          selected: active,
+          child: OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: active
+                  ? palette.accent
+                  : Theme.of(context).colorScheme.onSurface,
+              backgroundColor: active ? palette.highlight : Colors.transparent,
+              side: BorderSide(color: active ? palette.accent : palette.border),
+              minimumSize: const Size(0, 30),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              shape:
+                  const RoundedRectangleBorder(borderRadius: capyButtonCorners),
+            ),
+            onPressed: toggle,
+            icon: SizedBox.square(
+              dimension: 16,
+              child: Icon(active ? Icons.check_circle : Icons.circle,
+                  size: active ? 16 : 9,
+                  color: gFFI.abModel.getCurrentAbTagColor(tag)),
+            ),
+            label: Text(tag, overflow: TextOverflow.ellipsis),
+          ),
+        );
+      });
+    }
+
+    final gap = isDesktop ? 8.0 : 0.0;
+    return Wrap(
+        spacing: gap, runSpacing: gap, children: tags.map(option).toList());
   }
 }
 
@@ -818,7 +587,7 @@ class AddressBookTag extends StatelessWidget {
 
   void _showMenu(BuildContext context, RelativeRect pos) {
     final items = [
-      getEntry(translate("Rename"), () {
+      getEntry(Icons.edit_outlined, translate('Rename'), () {
         renameDialog(
             oldName: name,
             validator: (String? newName) {
@@ -841,12 +610,17 @@ class AddressBookTag extends StatelessWidget {
               Future.delayed(Duration.zero, () => Get.back());
             });
       }),
-      getEntry(translate(translate('Change Color')), () async {
+      getEntry(Icons.palette_outlined, translate('Change Color'), () async {
         final model = gFFI.abModel;
-        Color oldColor = model.getCurrentAbTagColor(name);
-        Color newColor = await showColorPickerDialog(
-          context,
-          oldColor,
+        final oldColor = model.getCurrentAbTagColor(name);
+        var newColor = oldColor;
+        final picker = ColorPicker(
+          color: oldColor,
+          onColorChanged: (color) => newColor = color,
+          padding: isDesktop ? EdgeInsets.zero : const EdgeInsets.all(16),
+          width: isDesktop ? 36 : 40,
+          height: isDesktop ? 36 : 40,
+          borderRadius: isDesktop ? capyButtonRadius : null,
           pickersEnabled: {
             ColorPickerType.accent: false,
             ColorPickerType.wheel: true,
@@ -860,39 +634,56 @@ class AddressBookTag extends StatelessWidget {
               dialogCancelButtonLabel: translate("Cancel")),
           showColorCode: true,
         );
-        if (oldColor != newColor) {
+        final confirmed = isDesktop
+            ? await gFFI.dialogManager
+                .show<bool>((setState, close, context) => PeerDialog(
+                      title: translate('Change Color'),
+                      content: picker,
+                      onSubmit: () => close(true),
+                      onCancel: close,
+                    ))
+            : await picker.showPickerDialog(context);
+        if (confirmed == true && oldColor != newColor) {
           model.setTagColor(name, newColor);
         }
       }),
-      getEntry(translate("Delete"), () {
+      getEntry(Icons.delete_outline_rounded, translate('Delete'), () {
         gFFI.abModel.deleteTag(name);
         Future.delayed(Duration.zero, () => Get.back());
       }),
     ];
 
-    mod_menu.showMenu(
-      context: context,
-      position: pos,
-      items: items
-          .map((e) => e.build(
-              context,
-              MenuConfig(
-                  commonColor: CustomPopupMenuTheme.commonColor,
-                  height: CustomPopupMenuTheme.height,
-                  dividerHeight: CustomPopupMenuTheme.dividerHeight)))
-          .expand((i) => i)
-          .toList(),
-      elevation: 8,
-    );
+    _showAddressBookMenu(context, items, pos);
   }
 }
 
-MenuEntryButton<String> getEntry(String title, VoidCallback proc) {
+void _showAddressBookMenu(
+    BuildContext context, List<MenuEntryBase<String>> items, RelativeRect pos) {
+  if (isDesktop) {
+    CapyLinkMenu(context, width: 240).show(items, position: pos);
+    return;
+  }
+  mod_menu.showMenu(
+    context: context,
+    position: pos,
+    items: items
+        .map((e) => e.build(
+            context,
+            MenuConfig(
+                commonColor: CustomPopupMenuTheme.commonColor,
+                height: CustomPopupMenuTheme.height,
+                dividerHeight: CustomPopupMenuTheme.dividerHeight)))
+        .expand((i) => i)
+        .toList(),
+    elevation: 8,
+  );
+}
+
+MenuEntryButton<String> getEntry(
+    IconData icon, String title, VoidCallback proc) {
   return MenuEntryButton<String>(
-    childBuilder: (TextStyle? style) => Text(
-      title,
-      style: style,
-    ),
+    childBuilder: (style) => capyMenuLabel(icon, title,
+        style: style, danger: icon == Icons.delete_outline_rounded),
     proc: proc,
     dismissOnClicked: true,
   );

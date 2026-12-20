@@ -5,6 +5,7 @@ import 'package:dynamic_layouts/dynamic_layouts.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/consts.dart';
+import 'package:flutter_hbb/desktop/capylink_ui/peer_list.dart';
 import 'package:flutter_hbb/models/ab_model.dart';
 import 'package:flutter_hbb/models/peer_tab_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
@@ -249,9 +250,10 @@ class _PeersViewState extends State<_PeersView>
               // No need to listen the currentTab change event.
               // Because the currentTab change event will trigger the peers change event,
               // and the peers change event will trigger _buildPeersView().
+              if (isDesktop && !isPortrait) return visibilityChild;
               return !isPortrait
                   ? Obx(() => peerCardUiType.value == PeerUiType.list
-                      ? Container(height: 45, child: visibilityChild)
+                      ? SizedBox(height: 45, child: visibilityChild)
                       : peerCardUiType.value == PeerUiType.grid
                           ? SizedBox(
                               width: 220, height: 140, child: visibilityChild)
@@ -276,20 +278,29 @@ class _PeersViewState extends State<_PeersView>
                         controller: _scrollController,
                         itemCount: peers.length,
                         itemBuilder: (BuildContext context, int index) {
-                          return buildOnePeer(peers[index], false).marginOnly(
+                          final row = buildOnePeer(peers[index], false);
+                          if (isDesktop) return row;
+                          return row.marginOnly(
                               right: space,
                               top: index == 0 ? 0 : space / 2,
                               bottom: space / 2);
                         },
                       )
-                    : DynamicGridView.builder(
-                        gridDelegate: SliverGridDelegateWithWrapping(
-                            mainAxisSpacing: space / 2,
-                            crossAxisSpacing: space),
-                        itemCount: peers.length,
-                        itemBuilder: (BuildContext context, int index) {
-                          return buildOnePeer(peers[index], false);
-                        }));
+                    : isDesktop
+                        ? CapyLinkPeerGrid(
+                            large: peerCardUiType.value == PeerUiType.grid,
+                            itemCount: peers.length,
+                            itemBuilder: (context, index) =>
+                                buildOnePeer(peers[index], false),
+                          )
+                        : DynamicGridView.builder(
+                            gridDelegate: SliverGridDelegateWithWrapping(
+                                mainAxisSpacing: space / 2,
+                                crossAxisSpacing: space),
+                            itemCount: peers.length,
+                            itemBuilder: (BuildContext context, int index) {
+                              return buildOnePeer(peers[index], false);
+                            }));
 
             if (updateEvent == UpdateEvent.load) {
               _curPeers.clear();
@@ -362,6 +373,9 @@ class _PeersViewState extends State<_PeersView>
       String searchText, String sortedBy, List<Peer> peers) async {
     if (widget.peerFilter != null) {
       peers = peers.where((peer) => widget.peerFilter!(peer)).toList();
+    } else if (peers is RxList<Peer>) {
+      // Sorting the observable list during build would restart the FutureBuilder.
+      peers = peers.toList();
     }
 
     // fallback to id sorting
@@ -560,30 +574,9 @@ class MyGroupPeerView extends BasePeersView {
       : super(
           key: key,
           peerTabIndex: PeerTabIndex.group,
-          peerFilter: filter,
           peerCardBuilder: (Peer peer) => MyGroupPeerCard(
             peer: peer,
             menuPadding: menuPadding,
           ),
         );
-
-  static bool filter(Peer peer) {
-    final model = gFFI.groupModel;
-    if (model.searchAccessibleItemNameText.isNotEmpty) {
-      final text = model.searchAccessibleItemNameText.value.toLowerCase();
-      final searchPeersOfUser = model.users.any((user) =>
-          user.email == peer.loginName &&
-          (user.email.toLowerCase().contains(text) ||
-              user.displayLabel.toLowerCase().contains(text)));
-      if (!searchPeersOfUser) {
-        return false;
-      }
-    }
-    if (model.selectedAccessibleItemName.isNotEmpty) {
-      if (model.selectedAccessibleItemName.value != peer.loginName) {
-        return false;
-      }
-    }
-    return true;
-  }
 }

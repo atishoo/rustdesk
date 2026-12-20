@@ -16,5 +16,5 @@ on run {daemon_file, agent_file, user}
 
   set sh to sh1 & sh2 & sh3 & sh4 & sh5
 
-  do shell script sh with prompt "capylink wants to install daemon and agent" with administrator privileges
+  do shell script sh with prompt "__APP_DISPLAY_NAME__ 需要安装后台服务和用户代理。" with administrator privileges
 end run

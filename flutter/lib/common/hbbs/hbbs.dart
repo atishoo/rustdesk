@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/consts.dart';
 
 import 'package:flutter_hbb/models/peer_model.dart';
@@ -59,20 +58,12 @@ class UserPayload {
               : 1,
     };
   }
-
-  Map<String, dynamic> toGroupCacheJson() {
-    return {'email': email, 'nickname': nickname, 'avatar': avatar};
-  }
-
-  String get displayLabel => nickname.trim().isEmpty ? email : nickname;
 }
 
 class PeerPayload {
   String id = '';
   Map<String, dynamic> info = {};
   int? status;
-  String user = '';
-  String user_email = '';
   String note = '';
   final String alias;
   final int? aliasRowId;
@@ -81,8 +72,6 @@ class PeerPayload {
       : id = json['id'] ?? '',
         info = (json['info'] is Map<String, dynamic>) ? json['info'] : {},
         status = json['status'],
-        user = json['user'] ?? '',
-        user_email = json['user_email'] ?? '',
         note = json['note'] ?? '',
         alias = json['alias'] is String ? json['alias'] : '',
         aliasRowId = json['can_edit_alias'] == true && json['row_id'] is int
@@ -92,7 +81,6 @@ class PeerPayload {
   static Peer toPeer(PeerPayload p) {
     return Peer.fromJson({
       "id": p.id,
-      'loginName': p.user_email,
       "username": p.info['username'] ?? '',
       "platform": _platform(p.info['os']),
       "hostname": p.info['device_name'],
@@ -115,6 +103,7 @@ class PeerPayload {
         return kPeerPlatformWindows;
       case 'linux':
         return kPeerPlatformLinux;
+      case 'mac os':
       case 'macos':
         return kPeerPlatformMacOS;
       case 'android':
@@ -203,75 +192,6 @@ class RequestException implements Exception {
   String toString() {
     return "RequestException, statusCode: $statusCode, error: $cause";
   }
-}
-
-enum ShareRule {
-  read(1),
-  readWrite(2),
-  fullControl(3);
-
-  const ShareRule(this.value);
-  final int value;
-
-  static String desc(int v) {
-    if (v == ShareRule.read.value) {
-      return translate('Read-only');
-    }
-    if (v == ShareRule.readWrite.value) {
-      return translate('Read/Write');
-    }
-    if (v == ShareRule.fullControl.value) {
-      return translate('Full Control');
-    }
-    return v.toString();
-  }
-
-  static String shortDesc(int v) {
-    if (v == ShareRule.read.value) {
-      return 'R';
-    }
-    if (v == ShareRule.readWrite.value) {
-      return 'RW';
-    }
-    if (v == ShareRule.fullControl.value) {
-      return 'F';
-    }
-    return v.toString();
-  }
-
-  static ShareRule? fromValue(int v) {
-    if (v == ShareRule.read.value) {
-      return ShareRule.read;
-    }
-    if (v == ShareRule.readWrite.value) {
-      return ShareRule.readWrite;
-    }
-    if (v == ShareRule.fullControl.value) {
-      return ShareRule.fullControl;
-    }
-    return null;
-  }
-}
-
-class AbProfile {
-  String guid;
-  String name;
-  String owner;
-  String? note;
-  dynamic info;
-  int rule;
-  final String? accountBinding;
-
-  AbProfile(this.guid, this.name, this.owner, this.note, this.rule, this.info,
-      {this.accountBinding});
-
-  AbProfile.fromJson(Map<String, dynamic> json, {this.accountBinding})
-      : guid = json['guid'] ?? '',
-        name = json['name'] ?? '',
-        owner = json['owner'] ?? '',
-        note = json['note'] ?? '',
-        info = json['info'],
-        rule = json['rule'] ?? 0;
 }
 
 class AbTag {

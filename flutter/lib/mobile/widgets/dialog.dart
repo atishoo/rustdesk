@@ -7,6 +7,7 @@ import 'package:flutter_hbb/common/widgets/toolbar.dart';
 import 'package:get/get.dart';
 
 import '../../common.dart';
+import '../../desktop/capylink_ui/peer_dialog.dart';
 import '../../models/platform_model.dart';
 
 void _showSuccess() {
@@ -59,8 +60,8 @@ void showServerSettings(OverlayDialogManager dialogManager,
   Map<String, dynamic> options = {};
   try {
     options = jsonDecode(await bind.mainGetOptions());
-  } catch (e) {
-    print("Invalid server config: $e");
+  } catch (_) {
+    showToast(translate('Invalid server configuration'));
   }
   showServerSettingsWithValue(
       ServerConfig.fromOptions(options), dialogManager, setState);
@@ -89,69 +90,71 @@ void showServerSettingsWithValue(
     apiServerMsg,
   ];
 
-  dialogManager.show((setState, close, context) {
-    Future<bool> submit() async {
-      setState(() {
-        isInProgress = true;
-      });
+  var open = true;
+  await dialogManager.show((setState, close, context) {
+    Future<void> submit() async {
+      if (isInProgress) return;
+      setState(() => isInProgress = true);
+      var saved = false;
       try {
-        return await setServerConfig(
+        saved = await setServerConfig(
             null,
             errMsgs,
             ServerConfig(
-                idServer: idCtrl.text.trim(),
-                relayServer: relayCtrl.text.trim(),
-                apiServer: apiCtrl.text.trim(),
-                key: keyCtrl.text.trim()));
-      } finally {
-        if (context.mounted) {
-          setState(() {
-            isInProgress = false;
-          });
-        }
+                idServer: idCtrl.text,
+                relayServer: relayCtrl.text,
+                apiServer: apiCtrl.text,
+                key: keyCtrl.text));
+      } catch (_) {
+        // Keep the form open for retry if the backend cannot save the settings.
+      }
+      if (!open) return;
+      if (saved) {
+        close();
+        showToast(translate('Successful'));
+        upSetState?.call(() {});
+      } else {
+        setState(() => isInProgress = false);
+        showToast(translate('Failed'));
       }
     }
 
     Widget buildField(
-        String label, TextEditingController controller, String errorMsg,
+        String label, TextEditingController controller, RxString? error,
         {String? Function(String?)? validator, bool autofocus = false}) {
-      if (isDesktop || isWeb) {
-        return Row(
-          children: [
-            SizedBox(
-              width: labelWidth,
-              child: Text(label),
-            ),
-            SizedBox(width: labelSpacing),
-            Expanded(
-              child: serverSettingsTextFormField(
-                label: label,
-                controller: controller,
-                errorMsg: errorMsg,
-                contentPadding:
-                    EdgeInsets.symmetric(horizontal: 8, vertical: 12),
-                showLabelText: false,
-                validator: validator,
-                autofocus: autofocus,
-              ).workaroundFreezeLinuxMint(),
-            ),
-          ],
-        );
-      }
-
-      return serverSettingsTextFormField(
+      final field = serverSettingsTextFormField(
         label: label,
         controller: controller,
-        errorMsg: errorMsg,
+        errorMsg: error?.value ?? '',
         validator: validator,
+        autofocus: autofocus && (isDesktop || isWeb),
+        showLabelText: !isDesktop && !isWeb,
+        contentPadding: isWeb
+            ? const EdgeInsets.symmetric(horizontal: 8, vertical: 12)
+            : null,
+        onChanged: error == null ? null : (_) => error.value = '',
       ).workaroundFreezeLinuxMint();
+      if (isDesktop) {
+        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          capyLinkFieldLabel(context, label),
+          field,
+        ]);
+      }
+      if (!isWeb) return field;
+      return Row(children: [
+        SizedBox(width: labelWidth, child: Text(label)),
+        const SizedBox(width: labelSpacing),
+        Expanded(child: field),
+      ]);
     }
 
+    final gap = SizedBox(height: isDesktop ? 14 : 8);
     return CustomAlertDialog(
       title: Row(
         children: [
           Expanded(child: Text(translate('ID/Relay Server'))),
-          ...ServerConfigImportExportWidgets(controllers, errMsgs),
+          ...ServerConfigImportExportWidgets(controllers, errMsgs,
+              enabled: !isInProgress),
         ],
       ),
       content: ConstrainedBox(
@@ -160,18 +163,18 @@ void showServerSettingsWithValue(
           child: Obx(() => Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  buildField(translate('ID Server'), idCtrl, idServerMsg.value,
+                  buildField(translate('ID Server'), idCtrl, idServerMsg,
                       autofocus: true),
-                  SizedBox(height: 8),
+                  gap,
                   if (!isIOS && !isWeb) ...[
-                    buildField(translate('Relay Server'), relayCtrl,
-                        relayServerMsg.value),
-                    SizedBox(height: 8),
+                    buildField(
+                        translate('Relay Server'), relayCtrl, relayServerMsg),
+                    gap,
                   ],
                   buildField(
                     translate('API Server'),
                     apiCtrl,
-                    apiServerMsg.value,
+                    apiServerMsg,
                     validator: (v) {
                       if (v != null && v.isNotEmpty) {
                         if (!(v.startsWith('http://') ||
@@ -184,7 +187,7 @@ void showServerSettingsWithValue(
                   ),
                   Padding(
                     padding: EdgeInsetsDirectional.only(
-                      start: isDesktop || isWeb ? labelWidth + labelSpacing : 0,
+                      start: isWeb ? labelWidth + labelSpacing : 0,
                     ),
                     child: ApiServerWarning(
                       controller: apiCtrl,
@@ -193,8 +196,8 @@ void showServerSettingsWithValue(
                       emptyMessage: translate('api_server_empty_tip'),
                     ),
                   ),
-                  SizedBox(height: 8),
-                  buildField('Key', keyCtrl, ''),
+                  gap,
+                  buildField('Key', keyCtrl, null),
                   if (isInProgress)
                     Padding(
                       padding: EdgeInsets.only(top: 8),
@@ -205,24 +208,13 @@ void showServerSettingsWithValue(
         ),
       ),
       actions: [
-        dialogButton('Cancel', onPressed: () {
-          close();
-        }, isOutline: true),
-        dialogButton(
-          'OK',
-          onPressed: () async {
-            if (await submit()) {
-              close();
-              showToast(translate('Successful'));
-              upSetState?.call(() {});
-            } else {
-              showToast(translate('Failed'));
-            }
-          },
-        ),
+        dialogButton('Cancel', onPressed: close, isOutline: true),
+        dialogButton('OK', onPressed: isInProgress ? null : submit),
       ],
+      onCancel: close,
     );
   });
+  open = false;
 }
 
 TextFormField serverSettingsTextFormField({
@@ -232,10 +224,12 @@ TextFormField serverSettingsTextFormField({
   String? Function(String?)? validator,
   bool autofocus = false,
   bool showLabelText = true,
+  ValueChanged<String>? onChanged,
   EdgeInsetsGeometry? contentPadding,
 }) {
   return TextFormField(
     controller: controller,
+    onChanged: onChanged,
     decoration: InputDecoration(
       labelText: showLabelText ? label : null,
       errorText: errorMsg.isEmpty ? null : errorMsg,

@@ -16,6 +16,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 import '../common.dart';
 import '../common/widgets/overlay.dart';
+import '../consts.dart' show kDesktopRemoteTabBarHeight;
 import '../desktop/pages/server_page.dart' show checkClickTime;
 import 'model.dart';
 
@@ -221,6 +222,7 @@ class ChatModel with ChangeNotifier {
       gFFI.chatModel.mobileClearClientUnread(gFFI.chatModel.currentKey.connId);
     }
     final overlay = OverlayEntry(builder: (context) {
+      final size = MediaQuery.sizeOf(context);
       return Listener(
           onPointerDown: (event) {
             _requestChatSoftKeyboard(event);
@@ -231,8 +233,11 @@ class ChatModel with ChangeNotifier {
           },
           child: DraggableChatWindow(
               position: chatInitPos ?? chatWindowPosition,
-              width: 250,
-              height: 350,
+              width: isDesktop ? size.width.clamp(0.0, 304.0) : 250,
+              height: isDesktop
+                  ? (size.height - kDesktopRemoteTabBarHeight)
+                      .clamp(0.0, 558.0)
+                  : 350,
               chatModel: this));
     });
     overlayState.insert(overlay);

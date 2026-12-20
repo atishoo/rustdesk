@@ -15,6 +15,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../common.dart';
+import '../../../desktop/capylink_ui/main_window.dart';
+import '../../../desktop/capylink_ui/menu.dart';
+import '../../../desktop/capylink_ui/peer_dialog.dart';
 import 'shortcut_utils.dart';
 
 /// Result of the recording dialog.
@@ -308,106 +311,116 @@ class _RecordingDialogState extends State<_RecordingDialog> {
     final conflictId = _conflictActionId;
     final hasConflict = conflictId != null;
     final canSave = hasKey && _hasRequiredPrefix;
+    final palette = CapyLinkMenu(context);
+    final muted = palette.dark ? Colors.white70 : const Color(0xff596579);
+    final modifierHint = translate('shortcut-must-include-modifiers')
+        .replaceAll('{}', _formatPrefix());
 
-    Widget statusLine;
+    final error = isDesktop ? palette.danger : Colors.red;
+    final placeholder = isDesktop && !hasKey && _mods.isEmpty;
+
+    Widget status(IconData icon, String message, Color color) {
+      return Row(children: [
+        Icon(icon, size: 16, color: color),
+        const SizedBox(width: 6),
+        Flexible(child: Text(message, style: TextStyle(color: color))),
+      ]);
+    }
+
+    final Widget statusLine;
     if (_unsupportedKey != null) {
-      // Most recent press was unsupported. Take precedence over the
-      // captured-combo states so the user gets explicit feedback that their
-      // last keystroke was ignored, regardless of whether a previous combo
-      // is still captured.
-      statusLine = Row(
-        children: [
-          const Icon(Icons.close, size: 16, color: Colors.red),
-          const SizedBox(width: 6),
-          Flexible(
-            child: Text(
-              translate('shortcut-key-not-supported')
-                  .replaceAll('{}', _unsupportedKey!),
-              style: const TextStyle(color: Colors.red),
-            ),
-          ),
-        ],
-      );
+      statusLine = status(
+          Icons.close,
+          translate('shortcut-key-not-supported')
+              .replaceAll('{}', _unsupportedKey!),
+          error);
     } else if (!hasKey) {
       statusLine = Text(
-        translate('shortcut-recording-press-keys-tip'),
-        style: TextStyle(color: Theme.of(context).hintColor),
+        isDesktop
+            ? modifierHint
+            : translate('shortcut-recording-press-keys-tip'),
+        style:
+            TextStyle(color: isDesktop ? muted : Theme.of(context).hintColor),
       );
     } else if (!_hasRequiredPrefix) {
-      statusLine = Row(
-        children: [
-          Icon(Icons.close, size: 16, color: Colors.red),
-          const SizedBox(width: 6),
-          Flexible(
-            child: Text(
-              translate('shortcut-must-include-modifiers')
-                  .replaceAll('{}', _formatPrefix()),
-              style: const TextStyle(color: Colors.red),
-            ),
-          ),
-        ],
-      );
+      statusLine = status(Icons.close, modifierHint, error);
     } else if (hasConflict) {
       final otherLabel = widget.actionLabelLookup(conflictId);
-      statusLine = Row(
-        children: [
-          Icon(Icons.warning_amber_outlined,
-              size: 16, color: Colors.orange.shade700),
-          const SizedBox(width: 6),
-          Flexible(
-            child: Text(
-              '${translate('shortcut-already-bound-to')} "$otherLabel"',
-              style: TextStyle(color: Colors.orange.shade700),
-            ),
-          ),
-        ],
-      );
+      statusLine = status(
+          Icons.warning_amber_outlined,
+          '${translate('shortcut-already-bound-to')} "$otherLabel"',
+          !isDesktop
+              ? Colors.orange.shade700
+              : palette.dark
+                  ? Colors.orangeAccent
+                  : const Color(0xffa65300));
     } else {
-      statusLine = Row(
-        children: [
-          const Icon(Icons.check, size: 16, color: Colors.green),
-          const SizedBox(width: 6),
-          Text(translate('Valid'), style: const TextStyle(color: Colors.green)),
-        ],
-      );
+      statusLine = status(
+          Icons.check,
+          translate('Valid'),
+          !isDesktop
+              ? Colors.green
+              : palette.dark
+                  ? const Color(0xff56d6b0)
+                  : const Color(0xff00785e));
     }
 
     final saveLabel = hasConflict ? 'Replace' : 'Save';
+    final title = translate('Set shortcut');
+    void cancel() => Navigator.of(context).pop();
 
+    // Keep Tab and Enter with the recorder instead of the overlay's shortcuts.
     return AlertDialog(
-      title: Text(
-        '${translate('Set shortcut')}: ${widget.actionLabel}',
-      ),
+      title: isDesktop
+          ? capyLinkDialogTitle(context, title, cancel)
+          : Text('$title: ${widget.actionLabel}'),
+      titlePadding: isDesktop ? capyLinkDialogTitlePadding : null,
+      contentPadding: isDesktop ? MyTheme.dialogContentPadding() : null,
+      actionsPadding: isDesktop ? MyTheme.dialogActionsPadding() : null,
+      buttonPadding: isDesktop ? MyTheme.dialogButtonPadding : null,
+      scrollable: isDesktop,
       content: Focus(
         focusNode: _focusNode,
         autofocus: true,
         onKeyEvent: _onKeyEvent,
         onKey: _onRawKeyEvent,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 380),
+          constraints: isDesktop
+              ? const BoxConstraints.tightFor(width: 380)
+              : const BoxConstraints(minWidth: 380),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(translate('shortcut-recording-instruction')),
-              const SizedBox(height: 12),
+              if (isDesktop)
+                capyLinkFieldLabel(context, widget.actionLabel)
+              else ...[
+                Text(translate('shortcut-recording-instruction')),
+                const SizedBox(height: 12),
+              ],
               Container(
                 width: double.infinity,
                 padding:
                     const EdgeInsets.symmetric(vertical: 18, horizontal: 12),
                 decoration: BoxDecoration(
-                  border: Border.all(color: Theme.of(context).dividerColor),
-                  borderRadius: BorderRadius.circular(4),
+                  color: isDesktop ? palette.highlight : null,
+                  border: Border.all(
+                      color: isDesktop
+                          ? palette.accent
+                          : Theme.of(context).dividerColor),
+                  borderRadius: capyButtonCorners,
                 ),
                 child: Text(
                   _formatCombo(),
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                    color: hasKey
-                        ? Theme.of(context).textTheme.titleLarge?.color
-                        : Theme.of(context).hintColor,
+                    fontSize: placeholder ? 14 : 18,
+                    fontWeight: placeholder ? FontWeight.w400 : FontWeight.w600,
+                    color: isDesktop
+                        ? (placeholder ? muted : palette.accent)
+                        : hasKey
+                            ? Theme.of(context).textTheme.titleLarge?.color
+                            : Theme.of(context).hintColor,
                   ),
                 ),
               ),
@@ -417,11 +430,10 @@ class _RecordingDialogState extends State<_RecordingDialog> {
           ),
         ),
       ),
-      actions: [
-        dialogButton('Cancel',
-            onPressed: () => Navigator.of(context).pop(), isOutline: true),
+      actions: capyLinkDialogActions(context, [
+        dialogButton('Cancel', onPressed: cancel, isOutline: true),
         dialogButton(saveLabel, onPressed: canSave ? _onSave : null),
-      ],
-    );
+      ]),
+    ).withCapyLinkTheme(context);
   }
 }

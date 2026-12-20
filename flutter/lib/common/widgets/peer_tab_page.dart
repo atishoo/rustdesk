@@ -8,12 +8,13 @@ import 'package:flutter_hbb/common/widgets/my_group.dart';
 import 'package:flutter_hbb/common/widgets/peers_view.dart';
 import 'package:flutter_hbb/common/widgets/peer_card.dart';
 import 'package:flutter_hbb/consts.dart';
+import 'package:flutter_hbb/desktop/capylink_ui/menu.dart';
+import 'package:flutter_hbb/desktop/capylink_ui/peer_list.dart';
 import 'package:flutter_hbb/desktop/widgets/popup_menu.dart';
 import 'package:flutter_hbb/desktop/widgets/material_mod_popup_menu.dart'
     as mod_menu;
 import 'package:flutter_hbb/desktop/widgets/tabbar_widget.dart';
 import 'package:flutter_hbb/models/ab_model.dart';
-import 'package:flutter_hbb/models/peer_model.dart';
 
 import 'package:flutter_hbb/models/peer_tab_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
@@ -111,7 +112,7 @@ class _PeerTabPageState extends State<PeerTabPage>
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Obx(() => SizedBox(
-              height: 32,
+              height: isDesktop ? 46 : 32,
               child: Container(
                 padding: stateGlobal.isPortrait.isTrue
                     ? EdgeInsets.symmetric(horizontal: 2)
@@ -129,7 +130,9 @@ class _PeerTabPageState extends State<PeerTabPage>
                   ],
                 )),
               ),
-            ).paddingOnly(right: stateGlobal.isPortrait.isTrue ? 0 : 12)),
+            ).paddingOnly(
+                right: isDesktop || stateGlobal.isPortrait.isTrue ? 0 : 12)),
+        if (isDesktop) const Divider(height: 1),
         _createPeersView(),
       ],
     );
@@ -137,6 +140,16 @@ class _PeerTabPageState extends State<PeerTabPage>
 
   Widget _createSwitchBar(BuildContext context) {
     final model = Provider.of<PeerTabModel>(context);
+    Future<void> select(int tab) async {
+      await handleTabSelection(tab);
+      await bind.setLocalFlutterOption(
+          k: kOptionPeerTabIndex, v: tab.toString());
+    }
+
+    final onSelect = isOptionFixed(kOptionPeerTabIndex) ? null : select;
+    if (isDesktop) {
+      return CapyLinkPeerTabs(model: model, onSelect: onSelect);
+    }
     var counter = -1;
     return ReorderableListView(
         buildDefaultDragHandles: false,
@@ -173,13 +186,7 @@ class _PeerTabPageState extends State<PeerTabPage>
                         child: Icon(model.tabIcon(t), color: color)
                             .paddingSymmetric(horizontal: 4),
                       ).paddingSymmetric(horizontal: 4),
-                      onTap: isOptionFixed(kOptionPeerTabIndex)
-                          ? null
-                          : () async {
-                              await handleTabSelection(t);
-                              await bind.setLocalFlutterOption(
-                                  k: kOptionPeerTabIndex, v: t.toString());
-                            },
+                      onTap: onSelect == null ? null : () => onSelect(t),
                       onHover: (value) => hover.value = value,
                     ),
                   )));
@@ -344,6 +351,13 @@ class _PeerTabPageState extends State<PeerTabPage>
           },
           enabled: (!isOptVisiableFixed).obs));
     }
+    if (isDesktop) {
+      final popup = CapyLinkMenu(context, width: 204);
+      final config = popup.config();
+      return popup.wrap(mod_menu.PopupMenu(
+        items: menu.expand((e) => e.build(context, config)).toList(),
+      ));
+    }
     return mod_menu.PopupMenu(
         items: menu
             .map((entry) => entry.build(
@@ -425,7 +439,11 @@ class _PeerTabPageState extends State<PeerTabPage>
             if (model.currentTab != 3) showToast(translate('Successful'));
           }
 
-          deleteConfirmDialog(onSubmit, translate('Delete'));
+          deleteConfirmDialog(
+              onSubmit,
+              isDesktop
+                  ? '${translate('Selected')} ${model.selectedPeers.length}'
+                  : translate('Delete'));
         },
         child: Icon(Icons.delete, color: Colors.red));
   }
@@ -457,18 +475,15 @@ class _PeerTabPageState extends State<PeerTabPage>
 
   Widget addSelectionToAb() {
     final model = Provider.of<PeerTabModel>(context);
-    final addressbooks = gFFI.abModel.addressBooksCanWrite();
-    if (model.currentTab == PeerTabIndex.ab.index) {
-      addressbooks.remove(gFFI.abModel.currentName.value);
-    }
     return Offstage(
-      offstage: !gFFI.userModel.isLogin || addressbooks.isEmpty,
+      offstage: !gFFI.userModel.isLogin ||
+          !gFFI.abModel.hasAddressBook ||
+          model.currentTab == PeerTabIndex.ab.index,
       child: _hoverAction(
         context: context,
         toolTip: translate('Add to address book'),
         onTap: () {
-          final peers = model.selectedPeers.map((e) => Peer.copy(e)).toList();
-          addPeersToAbDialog(peers);
+          addPeersToAb(model.selectedPeers);
           model.setMultiSelectionMode(false);
         },
         child: Icon(PeerTabModel.icons[PeerTabIndex.ab.index]),
@@ -570,7 +585,7 @@ class _PeerTabPageState extends State<PeerTabPage>
       model.currentTab == PeerTabIndex.ab.index &&
       gFFI.userModel.isLogin &&
       !gFFI.abModel.legacyMode.value &&
-      gFFI.abModel.current.canWrite();
+      gFFI.abModel.hasAddressBook;
 
   List<Widget> _landscapeRightActions(BuildContext context) {
     final model = Provider.of<PeerTabModel>(context);
@@ -794,6 +809,35 @@ class _PeerSearchBarState extends State<PeerSearchBar> {
   }
 }
 
+Widget _desktopPeerMenu<T>({
+  required BuildContext context,
+  required String title,
+  required IconData icon,
+  required List<T> options,
+  required T selected,
+  required (IconData, String) Function(T) label,
+  required ValueChanged<T>? onSelected,
+}) {
+  return _hoverAction(
+    context: context,
+    toolTip: translate(title),
+    child: Icon(icon, size: 18),
+    onTap: () => CapyLinkMenu(context).show([
+      for (final option in options)
+        MenuEntryButton<String>(
+          childBuilder: (_) {
+            final (icon, text) = label(option);
+            return capyMenuLabel(icon, translate(text),
+                selected: selected == option);
+          },
+          enabled: (onSelected != null).obs,
+          proc: () => onSelected?.call(option),
+          dismissOnClicked: true,
+        ),
+    ]),
+  );
+}
+
 class PeerViewDropdown extends StatefulWidget {
   const PeerViewDropdown({super.key});
 
@@ -804,11 +848,32 @@ class PeerViewDropdown extends StatefulWidget {
 class _PeerViewDropdownState extends State<PeerViewDropdown> {
   @override
   Widget build(BuildContext context) {
-    final List<PeerUiType> types = [
-      PeerUiType.grid,
-      PeerUiType.tile,
-      PeerUiType.list
-    ];
+    (IconData, String) label(PeerUiType type) => switch (type) {
+          PeerUiType.grid => (Icons.grid_view_rounded, 'Big tiles'),
+          PeerUiType.tile => (Icons.view_agenda_rounded, 'Small tiles'),
+          PeerUiType.list => (Icons.view_list_rounded, 'List'),
+        };
+    Future<void> select(PeerUiType? type) async {
+      if (type == null) return;
+      setState(() => peerCardUiType.value = type);
+      await bind.setLocalFlutterOption(
+          k: kOptionPeerCardUiType, v: type.index.toString());
+      if (!isDesktop && mounted && Navigator.canPop(context)) {
+        Navigator.pop(context);
+      }
+    }
+
+    final onSelect = isOptionFixed(kOptionPeerCardUiType) ? null : select;
+    if (isDesktop) {
+      return Obx(() => _desktopPeerMenu<PeerUiType>(
+          context: context,
+          title: 'Change view',
+          icon: label(peerCardUiType.value).$1,
+          options: PeerUiType.values,
+          selected: peerCardUiType.value,
+          label: label,
+          onSelected: onSelect));
+    }
     final style = TextStyle(
         color: Theme.of(context).textTheme.titleLarge?.color,
         fontSize: MenuConfig.fontSize,
@@ -826,37 +891,12 @@ class _PeerViewDropdownState extends State<PeerViewDropdown> {
                   height: 36,
                   child: getRadio<PeerUiType>(
                       Tooltip(
-                          message: translate(types.indexOf(e) == 0
-                              ? 'Big tiles'
-                              : types.indexOf(e) == 1
-                                  ? 'Small tiles'
-                                  : 'List'),
-                          child: Icon(
-                            e == PeerUiType.grid
-                                ? Icons.grid_view_rounded
-                                : e == PeerUiType.list
-                                    ? Icons.view_list_rounded
-                                    : Icons.view_agenda_rounded,
-                            size: 18,
-                          )),
+                          message: translate(label(e).$2),
+                          child: Icon(label(e).$1, size: 18)),
                       e,
                       peerCardUiType.value,
                       dense: true,
-                      isOptionFixed(kOptionPeerCardUiType)
-                          ? null
-                          : (PeerUiType? v) async {
-                              if (v != null) {
-                                peerCardUiType.value = v;
-                                setState(() {});
-                                await bind.setLocalFlutterOption(
-                                  k: kOptionPeerCardUiType,
-                                  v: peerCardUiType.value.index.toString(),
-                                );
-                                if (Navigator.canPop(context)) {
-                                  Navigator.pop(context);
-                                }
-                              }
-                            }),
+                      onSelect),
                 ),
               ))));
     }
@@ -865,14 +905,7 @@ class _PeerViewDropdownState extends State<PeerViewDropdown> {
     return _hoverAction(
         context: context,
         toolTip: translate('Change view'),
-        child: Icon(
-          peerCardUiType.value == PeerUiType.grid
-              ? Icons.grid_view_rounded
-              : peerCardUiType.value == PeerUiType.list
-                  ? Icons.view_list_rounded
-                  : Icons.view_agenda_rounded,
-          size: 18,
-        ),
+        child: Icon(label(peerCardUiType.value).$1, size: 18),
         onTapDown: (details) {
           final x = details.globalPosition.dx;
           final y = details.globalPosition.dy;
@@ -911,6 +944,30 @@ class _PeerSortDropdownState extends State<PeerSortDropdown> {
 
   @override
   Widget build(BuildContext context) {
+    Future<void> sort(String? type) async {
+      if (type == null) return;
+      peerSort.value = type;
+      await bind.setLocalFlutterOption(k: kOptionPeerSorting, v: type);
+    }
+
+    if (isDesktop) {
+      return Obx(() => _desktopPeerMenu<String>(
+          context: context,
+          title: 'Sort by',
+          icon: Icons.sort_rounded,
+          options: PeerSortType.values,
+          selected: peerSort.value,
+          label: (type) => (
+                switch (type) {
+                  PeerSortType.remoteId => Icons.numbers_rounded,
+                  PeerSortType.remoteHost => Icons.computer_outlined,
+                  PeerSortType.username => Icons.person_outline_rounded,
+                  _ => Icons.radio_button_checked_rounded,
+                },
+                type
+              ),
+          onSelected: sort));
+    }
     final style = TextStyle(
         color: Theme.of(context).textTheme.titleLarge?.color,
         fontSize: MenuConfig.fontSize,
@@ -927,16 +984,11 @@ class _PeerSortDropdownState extends State<PeerSortDropdown> {
                 child: SizedBox(
                   height: 36,
                   child: getRadio(
-                      Text(translate(e), style: style), e, peerSort.value,
-                      dense: true, (String? v) async {
-                    if (v != null) {
-                      peerSort.value = v;
-                      await bind.setLocalFlutterOption(
-                        k: kOptionPeerSorting,
-                        v: peerSort.value,
-                      );
-                    }
-                  }),
+                      Text(translate(e), style: style),
+                      e,
+                      peerSort.value,
+                      dense: true,
+                      sort),
                 ),
               ))));
     }

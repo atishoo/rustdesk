@@ -59,7 +59,7 @@ const UPDATE_DMG_FALLBACK: &str = "UPDATE_DMG_FALLBACK";
 // App-only update transaction used when launchd jobs are absent or intentionally stopped.
 // Keep its verification, staging, bundle rollback, and cleanup aligned with update.scpt.
 const PRIVILEGED_UPDATE_BODY: &str = r#"
-	on run {app_name, cur_pid, source_path, user_name, restore_owner, expected_sha256, expected_bundle_id}
+	on run {app_name, cur_pid, source_path, user_name, restore_owner, expected_sha256, expected_bundle_id, display_name}
 	    set app_bundle to "/Applications/" & app_name & ".app"
 	    set app_bundle_q to quoted form of app_bundle
 	    set installed_info_q to quoted form of (app_bundle & "/Contents/Info.plist")
@@ -101,7 +101,7 @@ const PRIVILEGED_UPDATE_BODY: &str = r#"
 	    set copy_files to prepare_swap_paths & cleanup_swap_paths & stage_bundle & protect_staged_bundle & "transaction_started=1;" & move_current_bundle & install_staged_bundle & restore_installed_owner & commit_update
 	    set sh to "set -e; transaction_started=0; transaction_committed=0; bundle_backed_up=0; bundle_swapped=0; trap " & quoted form of rollback_update & " EXIT;" & check_source & prepare_verified & validate_verified_app & kill_others & copy_files
 
-	    do shell script sh with prompt app_name & " wants to update itself" with administrator privileges
+	    do shell script sh with prompt (display_name & " 需要安装更新。") with administrator privileges
 	end run
 	        "#;
 
@@ -400,7 +400,7 @@ fn correct_app_name(s: &str) -> String {
     }
     s = s.replace("capylink", &crate::get_app_name().to_lowercase());
     s = s.replace("capylink", &crate::get_app_name());
-    s
+    s.replace("__APP_DISPLAY_NAME__", &crate::lang::app_display_name())
 }
 
 fn write_plist_atomically(path: &str, body: &str) -> ResultType<()> {
@@ -1093,6 +1093,7 @@ fn update_me_from_source(update_source: UpdateSource) -> ResultType<()> {
             .arg(if is_installed_daemon { "0" } else { "1" })
             .arg(expected_sha256)
             .arg(expected_bundle_id)
+            .arg(crate::lang::app_display_name())
             .output();
         match output {
             Ok(output) if !output.status.success() => {

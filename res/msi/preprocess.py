@@ -250,7 +250,7 @@ def gen_pre_vars(args, dist_dir):
             f'{indent}<?define Version="{g_version}" ?>\n',
             f'{indent}<?define Manufacturer="{args.manufacturer}" ?>\n',
             f'{indent}<?define Product="{args.app_name}" ?>\n',
-            f'{indent}<?define Description="{args.app_name} Installer" ?>\n',
+            f'{indent}<?define Description="!(loc.F_App) Installer" ?>\n',
             f'{indent}<?define ProductLower="{args.app_name.lower()}" ?>\n',
             f'{indent}<?define RegKeyRoot=".$(var.ProductLower)" ?>\n',
             f'{indent}<?define RegKeyInstall="$(var.RegKeyRoot)\\Install" ?>\n',
@@ -271,12 +271,17 @@ def gen_pre_vars(args, dist_dir):
 
 
 def replace_app_name_in_langs(app_name):
+    display_name = "卡皮远控" if app_name == "capylink" else app_name
     langs_dir = Path(sys.argv[0]).parent.joinpath("Package/Language")
     for file_path in langs_dir.glob("*.wxl"):
         with open(file_path, "r", encoding="utf-8") as f:
             lines = f.readlines()
         for i, line in enumerate(lines):
-            lines[i] = line.replace("capylink", app_name)
+            if app_name == "capylink" and "Codepage" in line:
+                line = line.replace('"1252"', '"936"')
+            # The startup shortcut is managed by the service under its system name.
+            name = app_name if 'Id="SC_Client_Tray"' in line else display_name
+            lines[i] = line.replace("capylink", name)
         with open(file_path, "w", encoding="utf-8") as f:
             f.writelines(lines)
 

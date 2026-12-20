@@ -1991,6 +1991,7 @@ pub trait InvokeUiSession: Send + Sync + Clone + 'static + Sized + Default {
     fn on_connected(&self, conn_type: ConnType);
     fn update_privacy_mode(&self);
     fn set_permission(&self, name: &str, value: bool);
+    fn port_forward_status(&self, _port: i32, _state: &str, _detail: &str) {}
     fn close_success(&self);
     fn update_quality_status(&self, qs: QualityStatus);
     fn set_connection_type(&self, is_secured: bool, direct: bool, stream_type: &str);
@@ -2283,10 +2284,11 @@ pub async fn io_loop<T: InvokeUiSession>(handler: Session<T>, round: u32) {
             start_one_port_forward(handler, 0, "".to_owned(), port, receiver, &key, &token).await;
         } else if handler.args.len() == 0 {
             let pfs = handler.lc.read().unwrap().port_forwards.clone();
-            let mut queues = HashMap::<i32, mpsc::UnboundedSender<Data>>::new();
+            let mut queues = HashMap::new();
             for d in pfs {
                 sender.send(Data::AddPortForward(d)).ok();
             }
+            handler.port_forward_status(0, "ready", &handler.get_id());
             loop {
                 match receiver.recv().await {
                     Some(Data::AddPortForward((port, remote_host, remote_port))) => {
@@ -2294,11 +2296,10 @@ pub async fn io_loop<T: InvokeUiSession>(handler: Session<T>, round: u32) {
                             continue;
                         }
                         let (sender, receiver) = mpsc::unbounded_channel::<Data>();
-                        queues.insert(port, sender);
                         let handler = handler.clone();
                         let key = key.clone();
                         let token = token.clone();
-                        tokio::spawn(async move {
+                        let task = tokio::spawn(async move {
                             start_one_port_forward(
                                 handler,
                                 port,
@@ -2310,23 +2311,28 @@ pub async fn io_loop<T: InvokeUiSession>(handler: Session<T>, round: u32) {
                             )
                             .await;
                         });
+                        queues.insert(port, (sender, task));
                     }
                     Some(Data::RemovePortForward(port)) => {
-                        if let Some(s) = queues.remove(&port) {
+                        if let Some((s, task)) = queues.remove(&port) {
                             s.send(Data::Close).ok();
+                            // An edit may immediately reuse this port. Release the old listener first.
+                            if let Err(err) = task.await {
+                                log::warn!("Failed to stop port forward {port}: {err}");
+                            }
                         }
                     }
                     Some(Data::Close) => {
                         // Pass the close on before leaving: breaking alone drops the mappings
                         // with this runtime before they ever see it, so no KCP tunnel could
                         // tell its peer it is closing (see the wait below).
-                        for s in queues.values() {
+                        for (s, _) in queues.values() {
                             s.send(Data::Close).ok();
                         }
                         break;
                     }
                     Some(d) => {
-                        for (_, s) in queues.iter() {
+                        for (s, _) in queues.values() {
                             s.send(d.clone()).ok();
                         }
                     }
@@ -2373,6 +2379,7 @@ async fn start_one_port_forward<T: InvokeUiSession>(
     key: &str,
     token: &str,
 ) {
+    let mapping = cfg!(feature = "flutter") && port > 0 && handler.args.is_empty();
     if let Err(err) = crate::port_forward::listen(
         handler.get_id(),
         handler.password.clone(),
@@ -2384,10 +2391,19 @@ async fn start_one_port_forward<T: InvokeUiSession>(
         handler.lc.clone(),
         remote_host,
         remote_port,
+        || {
+            if mapping {
+                handler.port_forward_status(port, "listening", "");
+            }
+        },
     )
     .await
     {
-        handler.on_error(&format!("Failed to listen on {}: {}", port, err));
+        if mapping {
+            handler.port_forward_status(port, "failed", &err.to_string());
+        } else {
+            handler.on_error(&format!("Failed to listen on {}: {}", port, err));
+        }
     }
     log::info!("port forward (:{}) exit", port);
 }

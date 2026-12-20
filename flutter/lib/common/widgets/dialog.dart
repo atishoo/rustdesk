@@ -7,9 +7,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common/shared_state.dart';
 import 'package:flutter_hbb/common/widgets/setting_widgets.dart';
 import 'package:flutter_hbb/consts.dart';
+import 'package:flutter_hbb/desktop/capylink_ui/peer_dialog.dart';
+import 'package:flutter_hbb/desktop/capylink_ui/session_dialog.dart';
+import 'package:flutter_hbb/desktop/capylink_ui/settings.dart';
 import 'package:flutter_hbb/desktop/widgets/tabbar_widget.dart';
 import 'package:flutter_hbb/models/peer_model.dart';
-import 'package:flutter_hbb/models/peer_tab_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
 import 'package:get/get.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -84,7 +86,6 @@ void changeIdDialog() {
 
   gFFI.dialogManager.show((setState, close, context) {
     submit() async {
-      debugPrint("onSubmit");
       newId = controller.text.trim();
 
       final Iterable violations = rules.where((r) => !r.validate(newId));
@@ -130,9 +131,10 @@ void changeIdDialog() {
           const SizedBox(
             height: 12.0,
           ),
+          if (isDesktop) capyLinkFieldLabel(context, translate('Your new ID')),
           TextField(
             decoration: InputDecoration(
-                labelText: translate('Your new ID'),
+                labelText: isDesktop ? null : translate('Your new ID'),
                 errorText: msg.isEmpty ? null : translate(msg),
                 suffixText: '${rxId.value.length}/16',
                 suffixStyle: const TextStyle(fontSize: 12, color: Colors.grey)),
@@ -156,20 +158,10 @@ void changeIdDialog() {
               ? Obx(() => Wrap(
                     runSpacing: 8,
                     spacing: 4,
-                    children: rules.map((e) {
-                      var checked = e.validate(rxId.value);
-                      return Chip(
-                          label: Text(
-                            e.name,
-                            style: TextStyle(
-                                color: checked
-                                    ? const Color(0xFF0A9471)
-                                    : Color.fromARGB(255, 198, 86, 157)),
-                          ),
-                          backgroundColor: checked
-                              ? const Color(0xFFD0F7ED)
-                              : Color.fromARGB(255, 247, 205, 232));
-                    }).toList(),
+                    children: rules
+                        .map((e) => capyLinkValidationRule(
+                            context, e.name, e.validate(rxId.value)))
+                        .toList(),
                   )).marginOnly(bottom: 8)
               : SizedBox.shrink(),
           // NOT use Offstage to wrap LinearProgressIndicator
@@ -213,6 +205,7 @@ void changeWhiteList({Function()? callback}) async {
             children: [
               Expanded(
                 child: TextField(
+                        minLines: isDesktop ? 4 : null,
                         maxLines: null,
                         decoration: InputDecoration(
                           errorText: msg.isEmpty ? null : translate(msg),
@@ -317,6 +310,7 @@ void changeIdWhiteList({Function()? callback}) async {
             children: [
               Expanded(
                 child: TextField(
+                        minLines: isDesktop ? 4 : null,
                         maxLines: null,
                         decoration: InputDecoration(
                           errorText: msg.isEmpty ? null : translate(msg),
@@ -526,19 +520,31 @@ class DialogTextField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final error = errorText == null
+        ? null
+        : SelectableText(
+            errorText!,
+            style: TextStyle(
+                color: Theme.of(context).colorScheme.error, fontSize: 12),
+            textAlign: TextAlign.left,
+          );
     return Row(
       children: [
         Expanded(
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (isDesktop && title.isNotEmpty)
+                capyLinkFieldLabel(context, title),
               TextField(
                 decoration: InputDecoration(
-                  labelText: title,
+                  labelText: isDesktop ? null : title,
                   hintText: hintText,
                   prefixIcon: prefixIcon,
                   suffixIcon: suffixIcon,
                   helperText: helperText,
                   helperMaxLines: 8,
+                  error: isDesktop ? error : null,
                 ),
                 controller: controller,
                 focusNode: focusNode,
@@ -548,17 +554,10 @@ class DialogTextField extends StatelessWidget {
                 inputFormatters: inputFormatters,
                 maxLength: maxLength,
               ),
-              if (errorText != null)
+              if (!isDesktop && error != null)
                 Align(
                   alignment: Alignment.centerLeft,
-                  child: SelectableText(
-                    errorText!,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
-                      fontSize: 12,
-                    ),
-                    textAlign: TextAlign.left,
-                  ).paddingOnly(top: 8, left: 12),
+                  child: error.paddingOnly(top: 8, left: 12),
                 ),
             ],
           ).workaroundFreezeLinuxMint(),
@@ -638,14 +637,10 @@ class Dialog2FaField extends ValidationField {
       return;
     }
 
-    if (isReady) {
-      readyCallback?.call();
-      return;
-    }
-
     if (errText.value != null) {
       setState(() => errText.value = null);
     }
+    if (isReady) readyCallback?.call();
   }
 }
 
@@ -801,6 +796,7 @@ class _DialogVerificationCodeField extends State<DialogVerificationCodeField> {
       title: widget.title,
       controller: widget.controller,
       errorText: widget.errorText ?? errorText.value,
+      hintText: widget.hintText,
       focusNode: _focusNode,
       helperText: widget.helperText,
       keyboardType: widget.keyboardType,
@@ -879,7 +875,7 @@ class _PasswordWidgetState extends State<PasswordWidget> {
         icon: Icon(
             // Based on passwordVisible state choose the icon
             _passwordVisible ? Icons.visibility : Icons.visibility_off,
-            color: MyTheme.lightTheme.primaryColor),
+            color: isDesktop ? null : MyTheme.lightTheme.primaryColor),
         onPressed: () {
           // Update the state i.e. toggle the state of passwordVisible variable
           setState(() {
@@ -908,22 +904,28 @@ void wrongPasswordDialog(SessionID sessionId,
       enterPasswordDialog(sessionId, dialogManager);
     }
 
-    return CustomAlertDialog(
-        title: null,
-        content: msgboxContent(type, title, text),
+    final actions = [
+      dialogButton('Cancel', onPressed: cancel, isOutline: true),
+      dialogButton('Retry', onPressed: submit),
+    ];
+    if (isDesktop) {
+      return CapyLinkSessionDialog(
+        manager: dialogManager,
+        title: translate(title),
+        icon: Icons.lock_outline_rounded,
+        error: true,
+        children: [Text(translate(text))],
+        actions: actions,
         onSubmit: submit,
         onCancel: cancel,
-        actions: [
-          dialogButton(
-            'Cancel',
-            onPressed: cancel,
-            isOutline: true,
-          ),
-          dialogButton(
-            'Retry',
-            onPressed: submit,
-          ),
-        ]);
+      );
+    }
+    return CustomAlertDialog(
+      content: msgboxContent(type, title, text),
+      onSubmit: submit,
+      onCancel: cancel,
+      actions: actions,
+    );
   });
 }
 
@@ -971,10 +973,16 @@ _connectDialog(
   bool waitForAccept = false,
 }) async {
   final errUsername = ''.obs;
+  final passwordError = ''.obs;
   var rememberPassword = false;
   if (passwordController != null) {
     rememberPassword =
         await bind.sessionGetRemember(sessionId: sessionId) ?? false;
+    if (isDesktop) {
+      passwordController.addListener(() {
+        if (passwordError.isNotEmpty) passwordError.value = '';
+      });
+    }
   }
   if (osUsernameController != null) {
     osUsernameController.addListener(() {
@@ -995,14 +1003,18 @@ _connectDialog(
       if (osUsernameController != null) {
         if (osUsernameController.text.trim().isEmpty) {
           errUsername.value = translate('Empty Username');
-          setState(() {});
           return;
         }
       }
       final osUsername = osUsernameController?.text.trim() ?? '';
       final osPassword = osPasswordController?.text.trim() ?? '';
       final password = passwordController?.text.trim() ?? '';
-      if (passwordController != null && password.isEmpty) return;
+      if (passwordController != null && password.isEmpty) {
+        if (isDesktop) {
+          passwordError.value = translate('Please enter your password');
+        }
+        return;
+      }
       gFFI.login(
         osUsername,
         osPassword,
@@ -1024,113 +1036,94 @@ _connectDialog(
       }
     }
 
-    descWidget(String text) {
-      return Column(
-        children: [
-          Align(
-            alignment: Alignment.centerLeft,
-            child: Text(
-              text,
-              maxLines: 3,
-              softWrap: true,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 16),
-            ),
+    final fields = <Widget>[
+      if (osUsernameController != null && osPasswordController != null) ...[
+        if (osAccountDescTip != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(translate(osAccountDescTip),
+                maxLines: isDesktop ? null : 3,
+                overflow: isDesktop ? null : TextOverflow.ellipsis,
+                style: isDesktop ? null : const TextStyle(fontSize: 16)),
           ),
-          Container(
-            height: 8,
+        Obx(() => DialogTextField(
+              title: translate(DialogTextField.kUsernameTitle),
+              controller: osUsernameController,
+              prefixIcon: DialogTextField.kUsernameIcon,
+              errorText: errUsername.isEmpty ? null : errUsername.value,
+            )),
+        if (isDesktop) const SizedBox(height: 6),
+        PasswordWidget(
+          controller: osPasswordController,
+          title: isDesktop ? 'OS Password' : null,
+          autoFocus: false,
+        ),
+        if (passwordController != null)
+          isDesktop ? const Divider(height: 24) : const SizedBox(height: 12),
+      ],
+      if (passwordController != null) ...[
+        if (!isDesktop)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(translate('verify_capylink_password_tip'),
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 16)),
           ),
-        ],
-      );
-    }
-
-    rememberWidget(
-      String desc,
-      bool remember,
-      ValueChanged<bool?>? onChanged,
-    ) {
-      return CheckboxListTile(
-        contentPadding: const EdgeInsets.all(0),
-        dense: true,
-        controlAffinity: ListTileControlAffinity.leading,
-        title: Text(desc),
-        value: remember,
-        onChanged: onChanged,
-      );
-    }
-
-    osAccountWidget() {
-      if (osUsernameController == null || osPasswordController == null) {
-        return Offstage();
-      }
-      return Column(
-        children: [
-          if (osAccountDescTip != null) descWidget(translate(osAccountDescTip)),
-          DialogTextField(
-            title: translate(DialogTextField.kUsernameTitle),
-            controller: osUsernameController,
-            prefixIcon: DialogTextField.kUsernameIcon,
-            errorText: null,
+        Obx(() => PasswordWidget(
+              title: isDesktop
+                  ? '${translate(appName)} ${translate("Password")}'
+                  : null,
+              controller: passwordController,
+              autoFocus: osUsernameController == null,
+              errorText: passwordError.isEmpty ? null : passwordError.value,
+            )),
+        if (isDesktop) ...[
+          const SizedBox(height: 6),
+          CapyLinkSecurityOption(
+            label: 'Remember password',
+            icon: Icons.key_outlined,
+            value: rememberPassword,
+            onChanged: (value) => setState(() => rememberPassword = value),
           ),
-          if (errUsername.value.isNotEmpty)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: SelectableText(
-                errUsername.value,
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.error,
-                  fontSize: 12,
-                ),
-                textAlign: TextAlign.left,
-              ).paddingOnly(left: 12, bottom: 2),
-            ),
-          PasswordWidget(
-            controller: osPasswordController,
-            autoFocus: false,
-          ),
-        ],
-      );
-    }
-
-    passwdWidget() {
-      if (passwordController == null) {
-        return Offstage();
-      }
-      return Column(
-        children: [
-          descWidget(translate('verify_capylink_password_tip')),
-          PasswordWidget(
-            controller: passwordController,
-            autoFocus: osUsernameController == null,
-          ),
-          rememberWidget(
-            translate('Remember password'),
-            rememberPassword,
-            (v) {
-              if (v != null) {
-                setState(() => rememberPassword = v);
-              }
+        ] else
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            controlAffinity: ListTileControlAffinity.leading,
+            title: Text(translate('Remember password')),
+            value: rememberPassword,
+            onChanged: (value) {
+              if (value != null) setState(() => rememberPassword = value);
             },
           ),
+      ],
+    ];
+    if (isDesktop) {
+      return CapyLinkSessionDialog(
+        manager: dialogManager,
+        title: translate('Authentication Required'),
+        icon: Icons.lock_outline_rounded,
+        children: fields,
+        actions: [
+          dialogButton('Cancel', onPressed: cancel, isOutline: true),
+          dialogButton('Connect', onPressed: submit),
         ],
+        onSubmit: submit,
+        onCancel: cancel,
       );
     }
 
     return CustomAlertDialog(
-      title: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.password_rounded, color: MyTheme.accent),
-          Text(translate('Password Required')).paddingOnly(left: 10),
-        ],
-      ),
-      content: Column(mainAxisSize: MainAxisSize.min, children: [
-        osAccountWidget(),
-        osUsernameController == null || passwordController == null
-            ? Offstage()
-            : Container(height: 12),
-        passwdWidget(),
+      title: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+        Icon(Icons.password_rounded, color: MyTheme.accent),
+        Text(translate('Password Required')).paddingOnly(left: 10),
       ]),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: fields,
+      ),
       actions: [
         dialogButton(
           'Cancel',
@@ -1155,20 +1148,29 @@ void showWaitUacDialog(
   dialogManager.dismissAll();
   dialogManager.show(
       tag: '$sessionId-wait-uac',
-      (setState, close, context) => CustomAlertDialog(
-            title: null,
-            content: msgboxContent(type, 'Wait', 'wait_accept_uac_tip'),
-            actions: [
-              dialogButton(
-                'OK',
-                icon: Icon(Icons.done_rounded),
-                onPressed: close,
-              ),
-            ],
-          ));
+      (setState, close, context) => isDesktop
+          ? CapyLinkSessionDialog(
+              manager: dialogManager,
+              title: translate('Wait'),
+              icon: Icons.hourglass_top_rounded,
+              progress: true,
+              children: [Text(translate('wait_accept_uac_tip'))],
+              actions: [dialogButton('OK', onPressed: close)],
+              onCancel: close,
+            )
+          : CustomAlertDialog(
+              title: null,
+              content: msgboxContent(type, 'Wait', 'wait_accept_uac_tip'),
+              actions: [
+                dialogButton(
+                  'OK',
+                  icon: Icon(Icons.done_rounded),
+                  onPressed: close,
+                ),
+              ],
+            ));
 }
 
-// Another username && password dialog?
 void showRequestElevationDialog(
     SessionID sessionId, OverlayDialogManager dialogManager) {
   RxString groupValue = ''.obs;
@@ -1186,7 +1188,7 @@ void showRequestElevationDialog(
   // TODO get from theme
   final double fontSizeNote = 13.00;
 
-  Widget OptionRequestPermissions = Obx(
+  late final Widget optionRequestPermissions = Obx(
     () => Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1218,7 +1220,7 @@ void showRequestElevationDialog(
     ),
   );
 
-  Widget OptionCredentials = Obx(
+  late final Widget optionCredentials = Obx(
     () => Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1241,7 +1243,7 @@ void showRequestElevationDialog(
     ),
   );
 
-  Widget UacNote = Container(
+  late final Widget uacNote = Container(
     padding: EdgeInsets.fromLTRB(10, 8, 8, 8),
     decoration: BoxDecoration(
       color: MyTheme.currentThemeMode() == ThemeMode.dark
@@ -1264,40 +1266,33 @@ void showRequestElevationDialog(
     ),
   );
 
-  var content = Obx(
-    () => Column(
-      children: [
-        OptionRequestPermissions.marginOnly(bottom: 15),
-        OptionCredentials,
-        Offstage(
-          offstage: 'logon' != groupValue.value,
-          child: Column(
-            children: [
-              UacNote.marginOnly(bottom: 10),
-              DialogTextField(
-                controller: userController,
-                title: translate('Username'),
-                hintText: translate('elevation_username_tip'),
-                prefixIcon: DialogTextField.kUsernameIcon,
-                errorText: errUser.isEmpty ? null : errUser.value,
-              ),
-              PasswordWidget(
-                controller: pwdController,
-                autoFocus: false,
-                errorText: errPwd.isEmpty ? null : errPwd.value,
-              ),
-            ],
-          ).marginOnly(left: stateGlobal.isPortrait.isFalse ? 35 : 0),
-        ).marginOnly(top: 10),
-      ],
-    ),
-  );
+  Widget credentials(BuildContext context) => Column(children: [
+        if (isDesktop)
+          capyLinkSessionTip(context, 'still_click_uac_tip')
+        else
+          uacNote,
+        const SizedBox(height: 10),
+        DialogTextField(
+          controller: userController,
+          title: translate('Username'),
+          hintText: translate('elevation_username_tip'),
+          prefixIcon: DialogTextField.kUsernameIcon,
+          errorText: errUser.isEmpty ? null : errUser.value,
+        ),
+        PasswordWidget(
+          controller: pwdController,
+          autoFocus: false,
+          errorText: errPwd.isEmpty ? null : errPwd.value,
+        ),
+      ]);
 
   dialogManager.dismissAll();
   dialogManager.show(tag: '$sessionId-request-elevation',
       (setState, close, context) {
     void submit() {
       if (groupValue.value == 'logon') {
+        errUser.value = '';
+        errPwd.value = '';
         if (userController.text.isEmpty) {
           errUser.value = translate('Empty Username');
           return;
@@ -1317,9 +1312,54 @@ void showRequestElevationDialog(
       showWaitUacDialog(sessionId, dialogManager, "wait-uac");
     }
 
+    if (isDesktop) {
+      return CapyLinkSessionDialog(
+        manager: dialogManager,
+        title: translate('Request Elevation'),
+        icon: Icons.admin_panel_settings_outlined,
+        children: [
+          Obx(() => Column(children: [
+                capyLinkSessionChoice(
+                  context,
+                  label: 'Ask the remote user for authentication',
+                  description:
+                      'Choose this if the remote account is administrator',
+                  value: '',
+                  groupValue: groupValue.value,
+                  onChanged: onRadioChanged,
+                ),
+                capyLinkSessionChoice(
+                  context,
+                  label: 'Transmit the username and password of administrator',
+                  value: 'logon',
+                  groupValue: groupValue.value,
+                  onChanged: onRadioChanged,
+                ),
+                if (groupValue.value == 'logon') ...[
+                  const SizedBox(height: 6),
+                  credentials(context),
+                ],
+              ])),
+        ],
+        actions: [
+          dialogButton('Cancel', onPressed: close, isOutline: true),
+          dialogButton('Request Elevation', onPressed: submit),
+        ],
+        onSubmit: submit,
+        onCancel: close,
+      );
+    }
     return CustomAlertDialog(
       title: Text(translate('Request Elevation')),
-      content: content,
+      content: Obx(() => Column(children: [
+            optionRequestPermissions.marginOnly(bottom: 15),
+            optionCredentials,
+            Offstage(
+              offstage: 'logon' != groupValue.value,
+              child: credentials(context)
+                  .marginOnly(left: stateGlobal.isPortrait.isFalse ? 35 : 0),
+            ).marginOnly(top: 10),
+          ])),
       actions: [
         dialogButton(
           'Cancel',
@@ -1356,14 +1396,30 @@ void showOnBlockDialog(
       showRequestElevationDialog(sessionId, dialogManager);
     }
 
+    final actions = [
+      dialogButton('Wait', onPressed: close, isOutline: true),
+      dialogButton('Request Elevation', onPressed: submit),
+    ];
+    if (isDesktop) {
+      return CapyLinkSessionDialog(
+        manager: dialogManager,
+        title: translate(title),
+        icon: Icons.admin_panel_settings_outlined,
+        children: [
+          createDialogContent(translate(text)),
+          const SizedBox(height: 12),
+          capyLinkSessionTip(context, 'request_elevation_tip'),
+        ],
+        actions: actions,
+        onSubmit: submit,
+        onCancel: close,
+      );
+    }
     return CustomAlertDialog(
       title: null,
       content: msgboxContent(type, title,
           "${translate(text)}${type.contains('uac') ? '\n' : '\n\n'}${translate('request_elevation_tip')}"),
-      actions: [
-        dialogButton('Wait', onPressed: close, isOutline: true),
-        dialogButton('Request Elevation', onPressed: submit),
-      ],
+      actions: actions,
       onSubmit: submit,
       onCancel: close,
     );
@@ -1378,15 +1434,27 @@ void showElevationError(SessionID sessionId, String type, String title,
       showRequestElevationDialog(sessionId, dialogManager);
     }
 
+    final canRetry = text != 'No permission';
+    final actions = [
+      dialogButton('Cancel', onPressed: close, isOutline: true),
+      if (canRetry) dialogButton('Retry', onPressed: submit),
+    ];
+    if (isDesktop) {
+      return CapyLinkSessionDialog(
+        manager: dialogManager,
+        title: translate(title),
+        icon: Icons.gpp_bad_outlined,
+        error: true,
+        children: [createDialogContent(msgboxText(text))],
+        actions: actions,
+        onSubmit: canRetry ? submit : null,
+        onCancel: close,
+      );
+    }
     return CustomAlertDialog(
       title: null,
       content: msgboxContent(type, title, text),
-      actions: [
-        dialogButton('Cancel', onPressed: () {
-          close();
-        }, isOutline: true),
-        if (text != 'No permission') dialogButton('Retry', onPressed: submit),
-      ],
+      actions: actions,
       onSubmit: submit,
       onCancel: close,
     );
@@ -1401,6 +1469,19 @@ void showWaitAcceptDialog(SessionID sessionId, String type, String title,
       closeConnection();
     }
 
+    if (isDesktop) {
+      return CapyLinkSessionDialog(
+        manager: dialogManager,
+        title: translate(title == 'Prompt' ? 'Request approval' : title),
+        icon: Icons.hourglass_top_rounded,
+        progress: true,
+        children: [Text(translate(text))],
+        actions: [
+          dialogButton('Cancel', onPressed: onCancel, isOutline: true),
+        ],
+        onCancel: onCancel,
+      );
+    }
     return CustomAlertDialog(
       title: null,
       content: msgboxContent(type, title, text),
@@ -1414,32 +1495,53 @@ void showWaitAcceptDialog(SessionID sessionId, String type, String title,
 
 void showRestartRemoteDevice(PeerInfo pi, String id, SessionID sessionId,
     OverlayDialogManager dialogManager) async {
-  final res = await dialogManager
-      .show<bool>((setState, close, context) => CustomAlertDialog(
-            title: Row(children: [
-              Icon(Icons.warning_rounded, color: Colors.redAccent, size: 28),
-              Flexible(
-                  child: Text(translate("Restart remote device"))
-                      .paddingOnly(left: 10)),
-            ]),
-            content: Text(
-                "${translate('Are you sure you want to restart')} \n${pi.username}@${pi.hostname}($id) ?"),
-            actions: [
-              dialogButton(
-                "Cancel",
-                icon: Icon(Icons.close_rounded),
-                onPressed: close,
-                isOutline: true,
-              ),
-              dialogButton(
-                "OK",
-                icon: Icon(Icons.done_rounded),
-                onPressed: () => close(true),
-              ),
-            ],
-            onCancel: close,
-            onSubmit: () => close(true),
-          ));
+  final peer = [pi.username, pi.hostname].where((s) => s.isNotEmpty).join('@');
+  final res =
+      await dialogManager.show<bool>((setState, close, context) => isDesktop
+          ? CapyLinkSessionDialog(
+              manager: dialogManager,
+              title: translate('Restart remote device'),
+              icon: Icons.restart_alt_rounded,
+              error: true,
+              children: [
+                Text(
+                    '${translate('Are you sure you want to restart')} ${peer.isEmpty ? id.split('?').first : peer} ?'),
+              ],
+              actions: [
+                dialogButton('Cancel', onPressed: close, isOutline: true),
+                dialogButton('Restart remote device',
+                    onPressed: () => close(true),
+                    buttonStyle: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xffd54941))),
+              ],
+              onCancel: close,
+              onSubmit: () => close(true),
+            )
+          : CustomAlertDialog(
+              title: Row(children: [
+                Icon(Icons.warning_rounded, color: Colors.redAccent, size: 28),
+                Flexible(
+                    child: Text(translate("Restart remote device"))
+                        .paddingOnly(left: 10)),
+              ]),
+              content: Text(
+                  "${translate('Are you sure you want to restart')} \n${pi.username}@${pi.hostname}($id) ?"),
+              actions: [
+                dialogButton(
+                  "Cancel",
+                  icon: Icon(Icons.close_rounded),
+                  onPressed: close,
+                  isOutline: true,
+                ),
+                dialogButton(
+                  "OK",
+                  icon: Icon(Icons.done_rounded),
+                  onPressed: () => close(true),
+                ),
+              ],
+              onCancel: close,
+              onSubmit: () => close(true),
+            ));
   if (res == true) bind.sessionRestartRemoteDevice(sessionId: sessionId);
 }
 
@@ -1457,7 +1559,7 @@ showSetOSPassword(
   var autoLogin =
       await bind.sessionGetOption(sessionId: sessionId, arg: 'auto-login') !=
           '';
-  controller.text = osPassword ?? '';
+  controller.text = osPassword;
   dialogManager.show((setState, close, context) {
     closeWithCallback([dynamic]) {
       close();
@@ -1478,6 +1580,29 @@ showSetOSPassword(
       closeWithCallback();
     }
 
+    if (isDesktop) {
+      return CapyLinkSessionDialog(
+        manager: dialogManager,
+        title: translate('OS Password'),
+        icon: Icons.password_rounded,
+        children: [
+          PasswordWidget(controller: controller),
+          const SizedBox(height: 6),
+          CapyLinkSecurityOption(
+            label: 'Auto Login',
+            icon: Icons.login_rounded,
+            value: autoLogin,
+            onChanged: (value) => setState(() => autoLogin = value),
+          ),
+        ],
+        actions: [
+          dialogButton('Cancel', onPressed: closeWithCallback, isOutline: true),
+          dialogButton(login ? 'OK' : 'Save', onPressed: submit),
+        ],
+        onSubmit: submit,
+        onCancel: closeWithCallback,
+      );
+    }
     return CustomAlertDialog(
       title: Row(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -1557,9 +1682,11 @@ Widget buildNoteTextField({
     textInputAction: TextInputAction.newline,
     decoration: InputDecoration(
       hintText: translate('input note here'),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(8),
-      ),
+      border: isDesktop
+          ? null
+          : OutlineInputBorder(
+              borderRadius: BorderRadius.circular(8),
+            ),
       contentPadding: EdgeInsets.all(12),
     ),
     minLines: 5,
@@ -1580,19 +1707,26 @@ showAuditDialog(FFI ffi) async {
       close();
     }
 
+    final note = buildNoteTextField(controller: controller, onEscape: close);
+    final actions = [
+      dialogButton('Cancel', onPressed: close, isOutline: true),
+      dialogButton(isDesktop ? 'Save' : 'OK', onPressed: submit),
+    ];
+    if (isDesktop) {
+      return CapyLinkSessionDialog(
+        manager: ffi.dialogManager,
+        title: translate('Note'),
+        icon: Icons.edit_note_rounded,
+        children: [SizedBox(height: 132, child: note)],
+        actions: actions,
+        onSubmit: submit,
+        onCancel: close,
+      );
+    }
     return CustomAlertDialog(
       title: Text(translate('Note')),
-      content: SizedBox(
-          width: 250,
-          height: 120,
-          child: buildNoteTextField(
-            controller: controller,
-            onEscape: close,
-          )),
-      actions: [
-        dialogButton('Cancel', onPressed: close, isOutline: true),
-        dialogButton('OK', onPressed: submit)
-      ],
+      content: SizedBox(width: 250, height: 120, child: note),
+      actions: actions,
       onSubmit: submit,
       onCancel: close,
     );
@@ -1660,7 +1794,6 @@ Future<bool?> _showConnEndAuditDialogCloseCanceled({
   ffi.dialogManager.dismissAll();
 
   Future<void> updateAuditNoteByGuid(String auditGuid, String note) async {
-    debugPrint('Updating audit note for GUID: $auditGuid, note: $note');
     try {
       final apiServer = await bind.mainGetApiServer();
       if (apiServer.isEmpty) {
@@ -1728,22 +1861,79 @@ Future<bool?> _showConnEndAuditDialogCloseCanceled({
       close(false);
     }
 
+    final relayHint = type == 'relay-hint' || type == 'relay-hint2';
     final buttons = [
-      dialogButton('OK', onPressed: isInProgress ? null : submit)
+      if (closedByControlling && isDesktop)
+        dialogButton('Cancel',
+            onPressed: isInProgress ? null : cancel, isOutline: true),
+      dialogButton(closedByControlling && isDesktop ? 'Disconnect' : 'OK',
+          isOutline: isDesktop && relayHint,
+          onPressed: isInProgress ? null : submit)
     ];
-    if (type == 'relay-hint' || type == 'relay-hint2') {
-      buttons.add(dialogButton('Retry', onPressed: () async {
-        await set();
-        close(true);
-        ffi.ffiModel.reconnect(ffi.dialogManager, ffi.sessionId, false);
-      }));
+    if (relayHint) {
+      buttons.add(dialogButton('Retry',
+          isOutline: isDesktop && type == 'relay-hint2',
+          onPressed: isInProgress
+              ? null
+              : () async {
+                  await set();
+                  close(true);
+                  ffi.ffiModel
+                      .reconnect(ffi.dialogManager, ffi.sessionId, false);
+                }));
       if (type == 'relay-hint2') {
-        buttons.add(dialogButton('Connect via relay', onPressed: () async {
-          await set();
-          close(true);
-          ffi.ffiModel.reconnect(ffi.dialogManager, ffi.sessionId, true);
-        }));
+        buttons.add(dialogButton('Connect via relay',
+            onPressed: isInProgress
+                ? null
+                : () async {
+                    await set();
+                    close(true);
+                    ffi.ffiModel
+                        .reconnect(ffi.dialogManager, ffi.sessionId, true);
+                  }));
       }
+    }
+    if (isDesktop) {
+      return CapyLinkSessionDialog(
+        manager: ffi.dialogManager,
+        title: translate(
+            closedByControlling ? 'Disconnect' : title ?? 'Disconnected'),
+        icon: closedByControlling
+            ? Icons.link_off_rounded
+            : relayHint
+                ? Icons.alt_route_rounded
+                : Icons.info_outline_rounded,
+        error: relayHint || type?.contains('error') == true,
+        children: [
+          createDialogContent(closedByControlling
+              ? translate('Are you sure to close the connection?')
+              : msgboxText(text ?? '')),
+          const SizedBox(height: 16),
+          capyLinkFieldLabel(context, translate('Note')),
+          SizedBox(
+            height: 146,
+            child: buildNoteTextField(
+              controller: controller,
+              onEscape: () {
+                if (!isInProgress) cancel();
+              },
+            ),
+          ),
+          if (!isOptFixed)
+            CapyLinkSecurityOption(
+              label: 'note-at-conn-end-tip',
+              icon: Icons.edit_note_rounded,
+              value: askForNote,
+              onChanged: isInProgress
+                  ? null
+                  : (value) => setState(() => askForNote = value),
+            ),
+        ],
+        progress: isInProgress,
+        actions: buttons,
+        onSubmit: isInProgress ? null : submit,
+        onCancel: isInProgress ? null : cancel,
+      );
     }
     if (closedByControlling) {
       buttons.add(dialogButton('Cancel',
@@ -1824,6 +2014,22 @@ void showConfirmSwitchSidesDialog(
       closeConnection(id: id);
     }
 
+    if (isDesktop) {
+      return CapyLinkSessionDialog(
+        manager: dialogManager,
+        title: translate('Switch Sides'),
+        icon: Icons.swap_horiz_rounded,
+        children: [
+          Text(translate('Please confirm if you want to share your desktop?'))
+        ],
+        actions: [
+          dialogButton('Cancel', onPressed: close, isOutline: true),
+          dialogButton('Switch Sides', onPressed: submit),
+        ],
+        onSubmit: submit,
+        onCancel: close,
+      );
+    }
     return CustomAlertDialog(
       content: msgboxContent('info', 'Switch Sides',
           'Please confirm if you want to share your desktop?'),
@@ -1855,7 +2061,6 @@ customImageQualityDialog(SessionID sessionId, String id, FFI ffi) async {
           versionCmp(ffi.ffiModel.pi.version, '1.2.2') < 0;
 
   setCustomValues({double? quality, double? fps}) async {
-    debugPrint("setCustomValues quality:$quality, fps:$fps");
     if (quality != null) {
       qualitySet = true;
       await bind.sessionSetCustomImageQuality(
@@ -1908,6 +2113,17 @@ customImageQualityDialog(SessionID sessionId, String id, FFI ffi) async {
       setFps: (v) => setCustomValues(fps: v),
       showFps: !hideFps,
       showMoreQuality: !hideMoreQuality);
+  if (isDesktop) {
+    ffi.dialogManager.show((setState, close, context) => CapyLinkSessionDialog(
+          manager: ffi.dialogManager,
+          title: translate('Custom Image Quality'),
+          icon: Icons.tune_rounded,
+          children: [content],
+          actions: [btnClose],
+          onCancel: close,
+        ));
+    return;
+  }
   msgBoxCommon(ffi.dialogManager, 'Custom Image Quality', content, [btnClose]);
 }
 
@@ -1954,13 +2170,13 @@ List<Widget> _trackpadSpeedDialogActions({
   return [
     dialogButton(
       'Cancel',
-      icon: Icon(Icons.close_rounded),
+      icon: isDesktop ? null : Icon(Icons.close_rounded),
       onPressed: isSubmitting ? null : close,
       isOutline: true,
     ),
     dialogButton(
       'OK',
-      icon: Icon(Icons.done_rounded),
+      icon: isDesktop ? null : Icon(Icons.done_rounded),
       onPressed: isSubmitting ? null : submit,
     ),
   ];
@@ -1996,118 +2212,74 @@ void trackpadSpeedDialog(SessionID sessionId, FFI ffi) {
       }
     }
 
+    final speed = TrackpadSpeedWidget(
+      value: curSpeed,
+      onTextChanged: (text) => speedText = text,
+      onTextSubmitted: submit,
+    );
+    final actions = _trackpadSpeedDialogActions(
+      isSubmitting: isSubmitting,
+      close: close,
+      submit: submit,
+    );
+    if (isDesktop) {
+      return CapyLinkSessionDialog(
+        manager: ffi.dialogManager,
+        title: translate('Trackpad speed'),
+        icon: Icons.touch_app_outlined,
+        children: [speed],
+        actions: actions,
+        onSubmit: isSubmitting ? null : submit,
+        onCancel: isSubmitting ? null : close,
+      );
+    }
     return CustomAlertDialog(
       title: Text(
         translate('Trackpad speed'),
         style: TextStyle(fontSize: 21),
       ),
-      content: TrackpadSpeedWidget(
-        value: curSpeed,
-        onTextChanged: (text) => speedText = text,
-        onTextSubmitted: submit,
-      ),
-      actions: _trackpadSpeedDialogActions(
-        isSubmitting: isSubmitting,
-        close: close,
-        submit: submit,
-      ),
+      content: speed,
+      actions: actions,
       onSubmit: isSubmitting ? null : submit,
       onCancel: isSubmitting ? null : close,
     );
   });
 }
 
-void deleteConfirmDialog(Function onSubmit, String title) async {
-  gFFI.dialogManager.show(
-    (setState, close, context) {
-      submit() async {
-        await onSubmit();
-        close();
-      }
+void deleteConfirmDialog(Function onSubmit, String title) {
+  gFFI.dialogManager.show((setState, close, context) {
+    submit() async {
+      await onSubmit();
+      close();
+    }
 
-      return CustomAlertDialog(
-        title: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              Icons.delete_rounded,
-              color: Colors.red,
-            ),
-            Expanded(
-              child: Text(title, overflow: TextOverflow.ellipsis).paddingOnly(
-                left: 10,
-              ),
-            ),
-          ],
-        ),
-        content: SizedBox.shrink(),
-        actions: [
-          dialogButton(
-            "Cancel",
-            icon: Icon(Icons.close_rounded),
-            onPressed: close,
-            isOutline: true,
-          ),
-          dialogButton(
-            "OK",
-            icon: Icon(Icons.done_rounded),
-            onPressed: submit,
-          ),
-        ],
-        onSubmit: submit,
-        onCancel: close,
-      );
-    },
-  );
+    return PeerDialog(
+      title: isDesktop ? translate('Confirm Delete') : title,
+      icon: Icons.delete_rounded,
+      destructive: true,
+      content: isDesktop ? Text(title) : const SizedBox.shrink(),
+      onSubmit: submit,
+      onCancel: close,
+    );
+  });
 }
 
 void editAbTagDialog(
     List<dynamic> currentTags, Function(List<dynamic>) onSubmit) {
-  var isInProgress = false;
-
   final tags = List.of(gFFI.abModel.currentAbTags);
-  var selectedTag = currentTags.obs;
+  final selectedTag = List.of(currentTags).obs;
 
   gFFI.dialogManager.show((setState, close, context) {
     submit() async {
-      setState(() {
-        isInProgress = true;
-      });
       await onSubmit(selectedTag);
       close();
     }
 
-    return CustomAlertDialog(
-      title: Text(translate("Edit Tag")),
-      content: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(vertical: 8.0),
-            child: Wrap(
-              children: tags
-                  .map((e) => AddressBookTag(
-                      name: e,
-                      tags: selectedTag,
-                      onTap: () {
-                        if (selectedTag.contains(e)) {
-                          selectedTag.remove(e);
-                        } else {
-                          selectedTag.add(e);
-                        }
-                      },
-                      showActionMenu: false))
-                  .toList(growable: false),
-            ),
-          ),
-          // NOT use Offstage to wrap LinearProgressIndicator
-          if (isInProgress) const LinearProgressIndicator(),
-        ],
-      ),
-      actions: [
-        dialogButton("Cancel", onPressed: close, isOutline: true),
-        dialogButton("OK", onPressed: submit),
-      ],
+    return PeerDialog(
+      title: translate('Edit Tag'),
+      content: tags.isEmpty && isDesktop
+          ? Text(translate('Untagged'))
+          : AddressBookTagPicker(tags: tags, selected: selectedTag),
       onSubmit: submit,
       onCancel: close,
     );
@@ -2115,42 +2287,28 @@ void editAbTagDialog(
 }
 
 void editAbPeerNoteDialog(String id) {
-  var isInProgress = false;
   final currentNote = gFFI.abModel.getPeerNote(id);
   var controller = TextEditingController(text: currentNote);
 
   gFFI.dialogManager.show((setState, close, context) {
     submit() async {
-      setState(() {
-        isInProgress = true;
-      });
       await gFFI.abModel.changeNote(id: id, note: controller.text);
       close();
     }
 
-    return CustomAlertDialog(
-      title: Text(translate("Edit note")),
-      content: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          TextField(
-            controller: controller,
-            autofocus: true,
-            maxLines: 3,
-            minLines: 1,
-            maxLength: 300,
-            decoration: InputDecoration(
-              labelText: translate('Note'),
-            ),
-          ).workaroundFreezeLinuxMint(),
-          // NOT use Offstage to wrap LinearProgressIndicator
-          if (isInProgress) const LinearProgressIndicator(),
-        ],
-      ),
-      actions: [
-        dialogButton("Cancel", onPressed: close, isOutline: true),
-        dialogButton("OK", onPressed: submit),
-      ],
+    return PeerDialog(
+      title: translate('Edit note'),
+      content: TextField(
+        controller: controller,
+        autofocus: true,
+        maxLines: 3,
+        minLines: isDesktop ? 3 : 1,
+        maxLength: 300,
+        decoration: InputDecoration(
+          labelText: isDesktop ? null : translate('Note'),
+          hintText: isDesktop ? translate('Note') : null,
+        ),
+      ).workaroundFreezeLinuxMint(),
       onSubmit: submit,
       onCancel: close,
     );
@@ -2162,73 +2320,38 @@ void renameDialog(
     FormFieldValidator<String>? validator,
     required FutureOr<void> Function(String) onSubmit,
     Function? onCancel}) async {
-  RxBool isInProgress = false.obs;
   var controller = TextEditingController(text: oldName);
   final formKey = GlobalKey<FormState>();
   gFFI.dialogManager.show((setState, close, context) {
     submit() async {
-      if (isInProgress.value) return;
       String text = controller.text.trim();
       if (validator != null && formKey.currentState?.validate() == false) {
         return;
       }
-      isInProgress.value = true;
-      try {
-        await onSubmit(text);
-        if (context.mounted) close();
-      } catch (error) {
-        showToast('${translate('Failed')}\n$error');
-      } finally {
-        isInProgress.value = false;
-      }
+      await onSubmit(text);
+      if (context.mounted) close();
     }
 
     cancel() {
-      if (isInProgress.value) return;
       onCancel?.call();
       close();
     }
 
-    return CustomAlertDialog(
-      title: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.edit_rounded, color: MyTheme.accent),
-          Text(translate('Rename')).paddingOnly(left: 10),
-        ],
-      ),
-      content: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            child: Form(
-              key: formKey,
-              child: TextFormField(
-                controller: controller,
-                autofocus: true,
-                decoration: InputDecoration(labelText: translate('Name')),
-                validator: validator,
-              ).workaroundFreezeLinuxMint(),
-            ),
+    return PeerDialog(
+      title: translate('Rename'),
+      icon: Icons.edit_rounded,
+      content: Form(
+        key: formKey,
+        child: TextFormField(
+          controller: controller,
+          autofocus: true,
+          decoration: InputDecoration(
+            labelText: isDesktop ? null : translate('Name'),
+            hintText: isDesktop ? translate('Name') : null,
           ),
-          // NOT use Offstage to wrap LinearProgressIndicator
-          Obx(() =>
-              isInProgress.value ? const LinearProgressIndicator() : Offstage())
-        ],
+          validator: validator,
+        ).workaroundFreezeLinuxMint(),
       ),
-      actions: [
-        dialogButton(
-          "Cancel",
-          icon: Icon(Icons.close_rounded),
-          onPressed: cancel,
-          isOutline: true,
-        ),
-        dialogButton(
-          "OK",
-          icon: Icon(Icons.done_rounded),
-          onPressed: submit,
-        ),
-      ],
       onSubmit: submit,
       onCancel: cancel,
     );
@@ -2310,13 +2433,15 @@ void change2fa({Function()? callback}) async {
   final secret = secretRegex.firstMatch(new2fa)?.group(1);
   String? errorText;
   final controller = TextEditingController();
-  gFFI.dialogManager.show((setState, close, context) {
+  var open = true;
+  await gFFI.dialogManager.show((setState, close, context) {
     onVerify() async {
-      if (await bind.mainVerify2Fa(code: controller.text.trim())) {
+      final code = controller.text.trim();
+      if (await bind.mainVerify2Fa(code: code)) {
         callback?.call();
-        close();
-      } else {
-        errorText = translate('wrong-2fa-code');
+        if (open) close();
+      } else if (open && code == controller.text.trim()) {
+        setState(() => errorText = translate('wrong-2fa-code'));
       }
     }
 
@@ -2325,34 +2450,35 @@ void change2fa({Function()? callback}) async {
       errorText: errorText,
       onChanged: () => setState(() => errorText = null),
       title: translate('Verification code'),
-      readyCallback: () {
-        onVerify();
-        setState(() {});
-      },
+      readyCallback: onVerify,
     );
 
     getOnSubmit() => codeField.isReady ? onVerify : null;
 
     return CustomAlertDialog(
       title: Text(translate("enable-2fa-title")),
+      contentBoxConstraints: BoxConstraints(maxWidth: isDesktop ? 420 : 500),
       content: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SelectableText(translate("enable-2fa-desc"),
                   style: TextStyle(fontSize: 12))
               .marginOnly(bottom: 12),
-          SizedBox(
-              width: 160,
-              height: 160,
-              child: QrImageView(
-                backgroundColor: Colors.white,
-                data: new2fa,
-                version: QrVersions.auto,
-                size: 160,
-                gapless: false,
-              )).marginOnly(bottom: 6),
-          SelectableText(secret ?? '', style: TextStyle(fontSize: 12))
-              .marginOnly(bottom: 12),
+          Align(
+              alignment: isDesktop ? Alignment.center : Alignment.centerLeft,
+              child: SizedBox.square(
+                  dimension: 160,
+                  child: QrImageView(
+                    backgroundColor: Colors.white,
+                    data: new2fa,
+                    version: QrVersions.auto,
+                    gapless: false,
+                  ))).marginOnly(bottom: 6),
+          Align(
+            alignment: isDesktop ? Alignment.center : Alignment.centerLeft,
+            child: SelectableText(secret ?? '',
+                style: const TextStyle(fontSize: 13, letterSpacing: 1)),
+          ).marginOnly(bottom: 12),
           Row(children: [Expanded(child: codeField)]),
         ],
       ),
@@ -2363,10 +2489,11 @@ void change2fa({Function()? callback}) async {
       onCancel: close,
     );
   });
+  open = false;
 }
 
-void enter2FaDialog(
-    SessionID sessionId, OverlayDialogManager dialogManager) async {
+void enter2FaDialog(SessionID sessionId, OverlayDialogManager dialogManager,
+    {bool wrongCode = false}) async {
   final controller = TextEditingController();
   final RxBool submitReady = false.obs;
   final RxBool trustThisDevice = false.obs;
@@ -2379,6 +2506,7 @@ void enter2FaDialog(
     }
 
     submit() {
+      if (!submitReady.value) return;
       gFFI.send2FA(sessionId, controller.text.trim(), trustThisDevice.value);
       close();
       dialogManager.showLoading(translate('Logging in...'),
@@ -2390,8 +2518,40 @@ void enter2FaDialog(
     codeField = Dialog2FaField(
       controller: controller,
       title: translate('Verification code'),
-      onChanged: () => submitReady.value = codeField.isReady,
+      hintText: isDesktop ? translate('2FA code must be 6 digits.') : null,
+      errorText: isDesktop && wrongCode ? translate('wrong-2fa-code') : null,
+      onChanged: () {
+        if (isDesktop && wrongCode) setState(() => wrongCode = false);
+        submitReady.value = codeField.isReady;
+      },
     );
+
+    if (isDesktop) {
+      return CapyLinkSessionDialog(
+        manager: dialogManager,
+        title: translate('enter-2fa-title'),
+        icon: Icons.verified_user_outlined,
+        children: [
+          codeField,
+          if (bind.sessionGetEnableTrustedDevices(sessionId: sessionId)) ...[
+            const SizedBox(height: 6),
+            Obx(() => CapyLinkSecurityOption(
+                  label: 'Trust this device',
+                  icon: Icons.devices_outlined,
+                  value: trustThisDevice.value,
+                  onChanged: (value) => trustThisDevice.value = value,
+                )),
+          ],
+        ],
+        actions: [
+          dialogButton('Cancel', onPressed: cancel, isOutline: true),
+          Obx(() => dialogButton('Verify',
+              onPressed: submitReady.isTrue ? submit : null)),
+        ],
+        onSubmit: submit,
+        onCancel: cancel,
+      );
+    }
 
     final trustField = Obx(() => CheckboxListTile(
           contentPadding: const EdgeInsets.all(0),
@@ -2460,6 +2620,26 @@ void showWindowsSessionsDialog(
       close();
     }
 
+    if (isDesktop) {
+      return CapyLinkSessionDialog(
+        manager: dialogManager,
+        title: translate(title),
+        icon: Icons.people_outline_rounded,
+        children: [
+          Text(translate(text)),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 38,
+            child: CapyLinkSettingsSelect(
+              options: Map.fromIterables(sids, names),
+              value: selectedUserValue,
+              onChanged: (sid) => setState(() => selectedUserValue = sid),
+            ),
+          ),
+        ],
+        actions: [dialogButton('Connect', onPressed: submit)],
+      );
+    }
     return CustomAlertDialog(
       title: null,
       content: Column(
@@ -2482,208 +2662,15 @@ void showWindowsSessionsDialog(
   });
 }
 
-void addPeersToAbDialog(
-  List<Peer> peers,
-) async {
-  Future<bool> addTo(String abname) async {
-    final mapList = peers.map((e) {
-      var json = e.toJson();
-      // remove password when add to another address book to avoid re-share
-      json.remove('password');
-      json.remove('hash');
-      return json;
-    }).toList();
-    final errMsg = await gFFI.abModel.addPeersTo(mapList, abname);
-    if (errMsg == null) {
-      showToast(translate('Successful'));
-      return true;
-    } else {
-      BotToast.showText(text: errMsg, contentColor: Colors.red);
-      return false;
-    }
+Future<void> addPeersToAb(List<Peer> peers) async {
+  if (!gFFI.abModel.hasAddressBook) return;
+  final mapList = peers.map((peer) => peer.toJson()).toList();
+  final errMsg = await gFFI.abModel.addPeersTo(mapList);
+  if (errMsg == null) {
+    showToast(translate('Successful'));
+  } else {
+    BotToast.showText(text: errMsg, contentColor: Colors.red);
   }
-
-  // if only one address book and it is personal, add to it directly
-  if (gFFI.abModel.addressbooks.length == 1 &&
-      gFFI.abModel.current.isPersonal()) {
-    await addTo(gFFI.abModel.currentName.value);
-    return;
-  }
-
-  RxBool isInProgress = false.obs;
-  final names = gFFI.abModel.addressBooksCanWrite();
-  RxString currentName = gFFI.abModel.currentName.value.obs;
-  TextEditingController controller = TextEditingController();
-  if (gFFI.peerTabModel.currentTab == PeerTabIndex.ab.index) {
-    names.remove(currentName.value);
-  }
-  if (names.isEmpty) {
-    debugPrint('no address book to add peers to, should not happen');
-    return;
-  }
-  if (!names.contains(currentName.value)) {
-    currentName.value = names[0];
-  }
-  gFFI.dialogManager.show((setState, close, context) {
-    submit() async {
-      if (controller.text != gFFI.abModel.translatedName(currentName.value)) {
-        BotToast.showText(
-            text: 'illegal address book name: ${controller.text}',
-            contentColor: Colors.red);
-        return;
-      }
-      isInProgress.value = true;
-      if (await addTo(currentName.value)) {
-        close();
-      }
-      isInProgress.value = false;
-    }
-
-    cancel() {
-      close();
-    }
-
-    return CustomAlertDialog(
-      title: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(IconFont.addressBook, color: MyTheme.accent),
-          Text(translate('Add to address book')).paddingOnly(left: 10),
-        ],
-      ),
-      content: Obx(() => Column(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              // https://github.com/flutter/flutter/issues/145081
-              DropdownMenu(
-                initialSelection: currentName.value,
-                onSelected: (value) {
-                  if (value != null) {
-                    currentName.value = value;
-                  }
-                },
-                dropdownMenuEntries: names
-                    .map((e) => DropdownMenuEntry(
-                        value: e, label: gFFI.abModel.translatedName(e)))
-                    .toList(),
-                inputDecorationTheme: InputDecorationTheme(
-                    isDense: true, border: UnderlineInputBorder()),
-                enableFilter: true,
-                controller: controller,
-              ),
-              // NOT use Offstage to wrap LinearProgressIndicator
-              isInProgress.value ? const LinearProgressIndicator() : Offstage()
-            ],
-          )),
-      actions: [
-        dialogButton(
-          "Cancel",
-          icon: Icon(Icons.close_rounded),
-          onPressed: cancel,
-          isOutline: true,
-        ),
-        dialogButton(
-          "OK",
-          icon: Icon(Icons.done_rounded),
-          onPressed: submit,
-        ),
-      ],
-      onSubmit: submit,
-      onCancel: cancel,
-    );
-  });
-}
-
-void setSharedAbPasswordDialog(String abName, Peer peer) {
-  TextEditingController controller = TextEditingController(text: '');
-  RxBool isInProgress = false.obs;
-  RxBool isInputEmpty = true.obs;
-  bool passwordVisible = false;
-  controller.addListener(() {
-    isInputEmpty.value = controller.text.isEmpty;
-  });
-  gFFI.dialogManager.show((setState, close, context) {
-    change(String password) async {
-      isInProgress.value = true;
-      bool res =
-          await gFFI.abModel.changeSharedPassword(abName, peer.id, password);
-      isInProgress.value = false;
-      if (res) {
-        showToast(translate('Successful'));
-      }
-      close();
-    }
-
-    cancel() {
-      close();
-    }
-
-    return CustomAlertDialog(
-      title: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.key, color: MyTheme.accent),
-          Text(translate(peer.password.isEmpty
-                  ? 'Set shared password'
-                  : 'Change Password'))
-              .paddingOnly(left: 10),
-        ],
-      ),
-      content: Obx(() => Column(children: [
-            TextField(
-              controller: controller,
-              autofocus: true,
-              obscureText: !passwordVisible,
-              decoration: InputDecoration(
-                suffixIcon: IconButton(
-                  icon: Icon(
-                      passwordVisible ? Icons.visibility : Icons.visibility_off,
-                      color: MyTheme.lightTheme.primaryColor),
-                  onPressed: () {
-                    setState(() {
-                      passwordVisible = !passwordVisible;
-                    });
-                  },
-                ),
-              ),
-            ).workaroundFreezeLinuxMint(),
-            if (!gFFI.abModel.current.isPersonal())
-              Row(children: [
-                Icon(Icons.info, color: Colors.amber).marginOnly(right: 4),
-                Text(
-                  translate('share_warning_tip'),
-                  style: TextStyle(fontSize: 12),
-                )
-              ]).marginSymmetric(vertical: 10),
-            // NOT use Offstage to wrap LinearProgressIndicator
-            isInProgress.value ? const LinearProgressIndicator() : Offstage()
-          ])),
-      actions: [
-        dialogButton(
-          "Cancel",
-          icon: Icon(Icons.close_rounded),
-          onPressed: cancel,
-          isOutline: true,
-        ),
-        if (peer.password.isNotEmpty)
-          dialogButton(
-            "Remove",
-            icon: Icon(Icons.delete_outline_rounded),
-            onPressed: () => change(''),
-            buttonStyle: ButtonStyle(
-                backgroundColor: MaterialStatePropertyAll(Colors.red)),
-          ),
-        Obx(() => dialogButton(
-              "OK",
-              icon: Icon(Icons.done_rounded),
-              onPressed:
-                  isInputEmpty.value ? null : () => change(controller.text),
-            )),
-      ],
-      onSubmit: isInputEmpty.value ? null : () => change(controller.text),
-      onCancel: cancel,
-    );
-  });
 }
 
 void CommonConfirmDialog(OverlayDialogManager dialogManager, String content,
@@ -2791,6 +2778,8 @@ void checkUnlockPinDialog(String correctPin, Function() passCallback) {
     }
 
     return CustomAlertDialog(
+      title: isDesktop ? Text(translate('Unlock with PIN')) : null,
+      contentBoxConstraints: BoxConstraints(maxWidth: isDesktop ? 340 : 500),
       content: Row(
         children: [
           Expanded(
@@ -2863,9 +2852,14 @@ void manageTrustedDeviceDialog() async {
   gFFI.dialogManager.show((setState, close, context) {
     return CustomAlertDialog(
       title: Text(translate("Manage trusted devices")),
+      contentBoxConstraints: BoxConstraints(maxWidth: isDesktop ? 660 : 500),
       content: trustedDevicesTable(trustedDevices, selectedDevices),
       actions: [
         Obx(() => dialogButton(translate("Delete"),
+                buttonStyle: isDesktop
+                    ? ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xffd54941))
+                    : null,
                 onPressed: selectedDevices.isEmpty
                     ? null
                     : () {
@@ -2890,37 +2884,40 @@ Widget trustedDeviceExpiration({
   bool showLabel = true,
 }) {
   final period = bind.mainGetOptionSync(key: kOptionTrustedDeviceExpiration);
-  const periods = ['1', '7', '30', '90', '0'];
-  const dropdownHeight = 36.0;
-  return Align(
-    alignment: AlignmentDirectional.centerStart,
-    child: Wrap(
-      spacing: 12,
-      runSpacing: 8,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        if (showLabel) Text(translate('Trust duration (days)')),
-        SizedBox(
-          width: isDesktop || isWebDesktop ? 140 : 100,
-          height: dropdownHeight,
-          child: ComboBox(
-            keys: periods,
-            values: ['1', '7', '30', '90', translate('Forever')],
-            initialKey: periods.contains(period) ? period : '90',
-            enabled: enabled && !isOptionFixed(kOptionTrustedDeviceExpiration),
-            onChanged: (value) async {
-              try {
-                await bind.mainSetOption(
-                    key: kOptionTrustedDeviceExpiration, value: value);
-              } catch (error) {
-                showToast(error.toString());
-              }
-              onChanged();
-            },
-          ),
+  final periods = {
+    '1': '1',
+    '7': '7',
+    '30': '30',
+    '90': '90',
+    '0': translate('Forever')
+  };
+  final fixed = isOptionFixed(kOptionTrustedDeviceExpiration);
+  return Wrap(
+    spacing: 12,
+    runSpacing: 8,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    children: [
+      if (showLabel) Text(translate('Trust duration (days)')),
+      SizedBox(
+        width: isDesktop || isWebDesktop ? 140 : 100,
+        height: 36,
+        child: CapyLinkSettingsSelect(
+          options: periods,
+          value: periods.containsKey(period) ? period : '90',
+          onChanged: !enabled || fixed
+              ? null
+              : (value) async {
+                  try {
+                    await bind.mainSetOption(
+                        key: kOptionTrustedDeviceExpiration, value: value);
+                  } catch (error) {
+                    showToast(error.toString());
+                  }
+                  onChanged();
+                },
         ),
-      ],
-    ),
+      ),
+    ],
   );
 }
 
@@ -3003,9 +3000,10 @@ Widget trustedDevicesTable(
             DataColumn(label: Text(translate('Days remaining'))),
           ],
           rows: devices.map((device) {
-            return DataRow(cells: [
+            final selected = selectedDevices.contains(device.recordId);
+            return DataRow(selected: isDesktop && selected, cells: [
               DataCell(Checkbox(
-                value: selectedDevices.contains(device.recordId),
+                value: selected,
                 onChanged: (value) {
                   if (value == null) return;
                   if (value) {

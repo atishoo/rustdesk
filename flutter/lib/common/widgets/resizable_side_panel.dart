@@ -95,8 +95,11 @@ class _ResizableSidePanelState extends State<ResizableSidePanel> {
                 _clamp(min(_width, _cap) + sign * details.delta.dx)),
             onHorizontalDragEnd: (_) => _persist(),
             onHorizontalDragCancel: _persist,
-            child:
-                const SizedBox(width: _kDividerWidth, height: double.infinity),
+            child: VerticalDivider(
+              width: _kDividerWidth,
+              thickness: 1,
+              color: Theme.of(context).dividerColor,
+            ),
           ),
         ),
       ],

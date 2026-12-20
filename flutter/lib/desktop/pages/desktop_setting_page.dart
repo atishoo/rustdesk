@@ -27,6 +27,13 @@ import 'package:url_launcher/url_launcher_string.dart';
 
 import '../../common/widgets/dialog.dart';
 import '../../common/widgets/login.dart';
+import '../capylink_ui/account.dart';
+import '../capylink_ui/detail_page.dart';
+import '../capylink_ui/main_window.dart' show capyButtonCorners;
+import '../capylink_ui/menu.dart';
+import '../capylink_ui/peer_dialog.dart';
+import '../capylink_ui/settings.dart';
+import '../capylink_ui/system_permissions.dart';
 
 const double _kTabWidth = 200;
 const double _kTabHeight = 42;
@@ -54,6 +61,7 @@ class _TabInfo {
 enum SettingsTabKey {
   general,
   safety,
+  systemPermissions,
   network,
   display,
   account,
@@ -71,6 +79,7 @@ class DesktopSettingPage extends StatefulWidget {
         !bind.isDisableSettings() &&
         bind.mainGetBuildinOption(key: kOptionHideSecuritySetting) != 'Y')
       SettingsTabKey.safety,
+    if (isMacOS && isDesktop) SettingsTabKey.systemPermissions,
     if (!bind.isDisableSettings() &&
         bind.mainGetBuildinOption(key: kOptionHideNetworkSetting) != 'Y')
       SettingsTabKey.network,
@@ -126,6 +135,7 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
 
   final RxBool _block = false.obs;
   final RxBool _canBeBlocked = false.obs;
+  final _showShortcuts = false.obs;
   Timer? _videoConnTimer;
 
   _DesktopSettingPageState(SettingsTabKey initialTabkey) {
@@ -142,6 +152,9 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
         int page = controller.page!.toInt();
         if (page < DesktopSettingPage.tabKeys.length) {
           selectedTab.value = DesktopSettingPage.tabKeys[page];
+          if (selectedTab.value != SettingsTabKey.general) {
+            _showShortcuts.value = false;
+          }
         }
       }
     });
@@ -195,6 +208,10 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
           settingTabs.add(_TabInfo(tab, 'Security',
               Icons.enhanced_encryption_outlined, Icons.enhanced_encryption));
           break;
+        case SettingsTabKey.systemPermissions:
+          settingTabs.add(_TabInfo(tab, 'System permissions',
+              Icons.verified_user_outlined, Icons.verified_user));
+          break;
         case SettingsTabKey.network:
           settingTabs
               .add(_TabInfo(tab, 'Network', Icons.link_outlined, Icons.link));
@@ -222,19 +239,34 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
 
   List<Widget> _children() {
     final children = List<Widget>.empty(growable: true);
+    final inputs =
+        isDesktop ? CapyLinkMenu(context).inputTheme : Theme.of(context);
     for (final tab in DesktopSettingPage.tabKeys) {
       switch (tab) {
         case SettingsTabKey.general:
-          children.add(const _General());
+          children.add(Theme(
+            data: inputs,
+            child: _General(
+              onConfigure: isDesktop
+                  ? () {
+                      FocusManager.instance.primaryFocus?.unfocus();
+                      _showShortcuts.value = true;
+                    }
+                  : null,
+            ),
+          ));
           break;
         case SettingsTabKey.safety:
-          children.add(const _Safety());
+          children.add(Theme(data: inputs, child: const _Safety()));
+          break;
+        case SettingsTabKey.systemPermissions:
+          children.add(const SystemPermissions());
           break;
         case SettingsTabKey.network:
           children.add(const _Network());
           break;
         case SettingsTabKey.display:
-          children.add(const _Display());
+          children.add(Theme(data: inputs, child: const _Display()));
           break;
         case SettingsTabKey.account:
           children.add(const _Account());
@@ -250,7 +282,7 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
     return children;
   }
 
-  Widget _buildBlock({required List<Widget> children}) {
+  Widget _buildBlock(Widget child) {
     // check both mouseMoveTime and videoConnCount
     return Obx(() {
       final videoConnBlock =
@@ -261,7 +293,7 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
           mask: false,
           use: canBeBlocked,
           child: preventMouseKeyBuilder(
-            child: Row(children: children),
+            child: child,
             block: videoConnBlock,
           ),
         ),
@@ -276,16 +308,44 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    final tabs = _settingTabs();
+    final pages = PageView(
+      controller: controller,
+      physics: NeverScrollableScrollPhysics(),
+      children: _children(),
+    );
+    if (isDesktop) {
+      final content = Column(children: [
+        Obx(() => CapyLinkPageTitle(translate(
+            tabs.firstWhere((tab) => tab.key == selectedTab.value).label))),
+        Expanded(child: pages),
+      ]);
+      return _buildBlock(CapyLinkDetailPage(
+        title: translate('Settings'),
+        navigation: [for (final tab in tabs) _listItem(tab: tab)],
+        child: Obx(() => IndexedStack(
+              sizing: StackFit.expand,
+              index: _showShortcuts.value ? 1 : 0,
+              children: [
+                ExcludeFocus(excluding: _showShortcuts.value, child: content),
+                if (_showShortcuts.value)
+                  DesktopKeyboardShortcutsPage(
+                    onBack: () => _showShortcuts.value = false,
+                  ),
+              ],
+            )),
+      ));
+    }
     return Scaffold(
       backgroundColor: Theme.of(context).colorScheme.background,
-      body: _buildBlock(
+      body: _buildBlock(Row(
         children: <Widget>[
           SizedBox(
             width: _kTabWidth,
             child: Column(
               children: [
                 _header(context),
-                Flexible(child: _listView(tabs: _settingTabs())),
+                Flexible(child: _listView(tabs: tabs)),
               ],
             ),
           ),
@@ -293,15 +353,11 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
           Expanded(
             child: Container(
               color: Theme.of(context).scaffoldBackgroundColor,
-              child: PageView(
-                controller: controller,
-                physics: NeverScrollableScrollPhysics(),
-                children: _children(),
-              ),
+              child: pages,
             ),
           )
         ],
-      ),
+      )),
     );
   }
 
@@ -354,21 +410,30 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
 
   Widget _listItem({required _TabInfo tab}) {
     return Obx(() {
-      bool selected = tab.key == selectedTab.value;
+      final selected = tab.key == selectedTab.value;
+      void select() {
+        _showShortcuts.value = false;
+        if (selectedTab.value != tab.key) {
+          final index = DesktopSettingPage.tabKeys.indexOf(tab.key);
+          if (index == -1) return;
+          controller.jumpToPage(index);
+        }
+        selectedTab.value = tab.key;
+      }
+
+      if (isDesktop) {
+        return CapyLinkNavItem(
+          icon: selected ? tab.selected : tab.unselected,
+          title: translate(tab.label),
+          selected: selected,
+          onTap: select,
+        );
+      }
       return SizedBox(
         width: _kTabWidth,
         height: _kTabHeight,
         child: InkWell(
-          onTap: () {
-            if (selectedTab.value != tab.key) {
-              int index = DesktopSettingPage.tabKeys.indexOf(tab.key);
-              if (index == -1) {
-                return;
-              }
-              controller.jumpToPage(index);
-            }
-            selectedTab.value = tab.key;
-          },
+          onTap: select,
           child: Row(children: [
             Container(
               width: 4,
@@ -397,7 +462,8 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
 //#region pages
 
 class _General extends StatefulWidget {
-  const _General({Key? key}) : super(key: key);
+  final VoidCallback? onConfigure;
+  const _General({this.onConfigure});
 
   @override
   State<_General> createState() => _GeneralState();
@@ -416,36 +482,22 @@ class _GeneralState extends State<_General> {
       controller: scrollController,
       children: [
         if (!isWeb) service(),
+        if (isMacOS) const LocalComputerUseSetting(),
         theme(),
-        _Card(title: 'Language', children: [language()]),
+        if (isDesktop)
+          CapyLinkSettingsSection(
+              title: translate('Language'), action: language())
+        else
+          _Card(title: 'Language', children: [language()]),
         if (!isWeb) hwcodec(),
         if (!isWeb) audio(context),
         if (!isWeb) record(context),
         if (!isWeb) WaylandCard(),
-        if (isMacOS && !bind.isDisableSettings()) localComputerUse(),
         other(),
         if (!bind.isIncomingOnly()) keyboardShortcuts(),
       ],
     ).marginOnly(bottom: _kListViewBottomMargin);
   }
-
-  Widget localComputerUse() => _Card(title: 'Local computer use', children: [
-        TextButton(
-          onPressed: () async {
-            try {
-              final shown = await kMacOSPermChannel.invokeMethod<bool>(
-                  'showLocalComputerUseControls');
-              if (shown != true) {
-                showToast(translate(
-                    'Local computer use requires macOS 14 or later.'));
-              }
-            } on PlatformException catch (error) {
-              showToast(error.message ?? error.code);
-            }
-          },
-          child: Text(translate('Manage local computer use')),
-        ),
-      ]);
 
   Widget keyboardShortcuts() {
     // The bindings JSON (LocalConfig key `keyboard-shortcuts`) holds three
@@ -479,7 +531,7 @@ class _GeneralState extends State<_General> {
             },
             trailing: const InfoTooltipIcon(tipKey: 'shortcut-passthrough-tip'),
           ),
-          _ShortcutsConfigureRow(),
+          _ShortcutsConfigureRow(onTap: widget.onConfigure),
         ],
       ]);
     });
@@ -493,6 +545,10 @@ class _GeneralState extends State<_General> {
     }
 
     final isOptFixed = isOptionFixed(kCommConfKeyTheme);
+    if (isDesktop) {
+      return CapyLinkThemeSetting(
+          value: current, onChanged: isOptFixed ? null : onChanged);
+    }
     return _Card(title: 'Theme', children: [
       _Radio<String>(context,
           value: 'light',
@@ -525,18 +581,19 @@ class _GeneralState extends State<_General> {
         return const Offstage();
       }
 
-      return _Card(title: 'Service', children: [
-        _Button(serviceStop.value ? 'Start' : 'Stop', () {
-          () async {
-            serviceBtnEnabled.value = false;
-            await start_service(serviceStop.value);
-            // enable the button after 1 second
-            Future.delayed(const Duration(seconds: 1), () {
-              serviceBtnEnabled.value = true;
-            });
-          }();
-        }, enabled: serviceBtnEnabled.value)
-      ]);
+      return CapyLinkServiceSetting(
+        stopped: serviceStop.value,
+        status: stateGlobal.svcStatus.value,
+        onPressed: !serviceBtnEnabled.value
+            ? null
+            : () async {
+                serviceBtnEnabled.value = false;
+                await start_service(serviceStop.value);
+                Future.delayed(const Duration(seconds: 1), () {
+                  serviceBtnEnabled.value = true;
+                });
+              },
+      );
     });
   }
 
@@ -806,17 +863,23 @@ class _GeneralState extends State<_General> {
       return const Offstage();
     }
 
-    builder(devices, currentDevice, setDevice) {
-      final child = ComboBox(
-        keys: devices,
-        values: devices,
-        initialKey: currentDevice,
-        onChanged: (key) async {
+    builder(List<String> devices, String currentDevice,
+        AudioINputSetDevice setDevice) {
+      final child = CapyLinkSettingsSelect(
+        options: {for (final device in devices) device: device},
+        value: currentDevice,
+        onChanged: (key) {
           setDevice(key);
           setState(() {});
         },
-      ).marginOnly(left: _kContentHMargin);
-      return _Card(title: 'Audio Input Device', children: [child]);
+      );
+      if (isDesktop) {
+        return CapyLinkSettingsSection(
+            title: translate('Audio Input Device'), action: child);
+      }
+      return _Card(
+          title: 'Audio Input Device',
+          children: [child.marginOnly(left: _kContentHMargin)]);
     }
 
     return AudioInput(builder: builder, isCm: false, isVoiceCall: false);
@@ -920,41 +983,32 @@ class _GeneralState extends State<_General> {
   }
 
   Widget language() {
-    return futureBuilder(future: () async {
-      String langs = await bind.mainGetLangs();
-      return {'langs': langs};
-    }(), hasData: (res) {
-      Map<String, String> data = res as Map<String, String>;
-      List<dynamic> langsList = jsonDecode(data['langs']!);
-      Map<String, String> langsMap = {for (var v in langsList) v[0]: v[1]};
-      List<String> keys = langsMap.keys.toList();
-      List<String> values = langsMap.values.toList();
-      keys.insert(0, defaultOptionLang);
-      values.insert(0, translate('Default'));
-      String currentKey = bind.mainGetLocalOption(key: kCommConfKeyLang);
-      if (!keys.contains(currentKey)) {
-        currentKey = defaultOptionLang;
-      }
-      final isOptFixed = isOptionFixed(kCommConfKeyLang);
-      return ComboBox(
-        keys: keys,
-        values: values,
-        initialKey: currentKey,
-        onChanged: (key) async {
-          await bind.mainSetLocalOption(key: kCommConfKeyLang, value: key);
-          if (isWeb) reloadCurrentWindow();
-          if (!isWeb) reloadAllWindows();
-          if (!isWeb) bind.mainChangeLanguage(lang: key);
-        },
-        enabled: !isOptFixed,
-      ).marginOnly(left: _kContentHMargin);
-    });
+    return futureBuilder(
+        future: bind.mainGetLangs(),
+        hasData: (data) {
+          final List<dynamic> langsList = jsonDecode(data);
+          return CapyLinkSettingsSelect(
+            options: {
+              defaultOptionLang: translate('Default'),
+              for (final lang in langsList) lang[0]: lang[1],
+            },
+            value: bind.mainGetLocalOption(key: kCommConfKeyLang),
+            onChanged: isOptionFixed(kCommConfKeyLang)
+                ? null
+                : (key) async {
+                    await bind.mainSetLocalOption(
+                        key: kCommConfKeyLang, value: key);
+                    if (isWeb) reloadCurrentWindow();
+                    if (!isWeb) reloadAllWindows();
+                    if (!isWeb) bind.mainChangeLanguage(lang: key);
+                  },
+          ).marginOnly(left: isDesktop ? 0 : _kContentHMargin);
+        });
   }
 
   // How long an already-connected relay is held back to give the direct WebRTC
   // attempt a chance to win. It only means anything while WebRTC is on, so it
-  // follows the checkbox as an indented sub-option and is hidden outright when
-  // the box is clear — the shape `directIp` uses for its port.
+  // follows the toggle as an indented sub-option while enabled.
   List<Widget> webrtcOptions(BuildContext context) {
     final stored = bind.mainGetLocalOption(key: kOptionRelayFallbackDelay);
     final controller = TextEditingController(text: stored);
@@ -988,6 +1042,9 @@ class _GeneralState extends State<_General> {
                   child: TextField(
                     controller: controller,
                     enabled: enabled && !isOptFixed,
+                    style: isDesktop
+                        ? Theme.of(context).textTheme.bodyMedium
+                        : null,
                     onChanged: (v) => typed.value = v,
                     inputFormatters: [
                       // Seconds, at most one decimal. Clearing the field is
@@ -995,10 +1052,10 @@ class _GeneralState extends State<_General> {
                       FilteringTextInputFormatter.allow(
                           RegExp(r'^([0-9]|[1-9][0-9])(\.[0-9]?)?$')),
                     ],
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       hintText: '2.5',
-                      contentPadding:
-                          EdgeInsets.symmetric(vertical: 12, horizontal: 12),
+                      contentPadding: EdgeInsets.symmetric(
+                          vertical: isDesktop ? 9 : 12, horizontal: 12),
                     ),
                   ).workaroundFreezeLinuxMint().marginOnly(right: 15),
                 ),
@@ -1031,12 +1088,6 @@ class _GeneralState extends State<_General> {
   }
 }
 
-enum _AccessMode {
-  custom,
-  full,
-  view,
-}
-
 class _Safety extends StatefulWidget {
   const _Safety({Key? key}) : super(key: key);
 
@@ -1066,9 +1117,8 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
               child: Column(children: [
                 permissions(context),
                 password(context),
-                _Card(title: '2FA', children: [tfa()]),
-                if (!isChangeIdDisabled())
-                  _Card(title: 'ID', children: [changeId()]),
+                tfa(),
+                if (!isChangeIdDisabled()) changeId(),
                 more(context),
               ]),
             ),
@@ -1077,617 +1127,422 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
   }
 
   Widget tfa() {
-    bool enabled = !locked;
-    // Simple temp wrapper for PR check
-    tmpWrapper() {
-      RxBool has2fa = bind.mainHasValid2FaSync().obs;
-      RxBool hasBot = bind.mainHasValidBotSync().obs;
-      update() async {
-        has2fa.value = bind.mainHasValid2FaSync();
-        setState(() {});
-      }
+    final enabled = bind.mainHasValid2FaSync();
+    final trusted =
+        enabled && mainGetBoolOptionSync(kOptionEnableTrustedDevices);
+    void update() {
+      if (mounted) setState(() {});
+    }
 
-      onChanged(bool? checked) async {
-        if (checked == false) {
-          CommonConfirmDialog(
-              gFFI.dialogManager, translate('cancel-2fa-confirm-tip'), () {
-            change2fa(callback: update);
-          });
-        } else {
-          change2fa(callback: update);
-        }
+    void toggle(bool value) {
+      if (value) {
+        change2fa(callback: update);
+      } else {
+        CommonConfirmDialog(
+            gFFI.dialogManager,
+            translate('cancel-2fa-confirm-tip'),
+            () => change2fa(callback: update));
       }
+    }
 
-      final tfa = GestureDetector(
-        child: InkWell(
-          child: Obx(() => Row(
-                children: [
-                  Checkbox(
-                          value: has2fa.value,
-                          onChanged: enabled ? onChanged : null)
-                      .marginOnly(right: 5),
-                  Expanded(
-                      child: Text(
-                    translate('enable-2fa-title'),
-                    style:
-                        TextStyle(color: disabledTextColor(context, enabled)),
-                  ))
-                ],
-              )),
+    final children = [
+      if (enabled) ...[
+        Tooltip(
+          waitDuration: const Duration(milliseconds: 300),
+          message: translate('enable-bot-tip'),
+          child: CapyLinkSecurityOption(
+            label: 'Telegram bot',
+            icon: Icons.send_outlined,
+            value: bind.mainHasValidBotSync(),
+            onChanged: locked
+                ? null
+                : (value) {
+                    if (value) {
+                      changeBot(callback: update);
+                    } else {
+                      CommonConfirmDialog(
+                          gFFI.dialogManager,
+                          translate('cancel-bot-confirm-tip'),
+                          () => changeBot(callback: update));
+                    }
+                  },
+          ),
         ),
-        onTap: () {
-          onChanged(!has2fa.value);
-        },
-      ).marginOnly(left: _kCheckBoxLeftMargin);
-      if (!has2fa.value) {
-        return tfa;
-      }
-      updateBot() async {
-        hasBot.value = bind.mainHasValidBotSync();
-        setState(() {});
-      }
-
-      onChangedBot(bool? checked) async {
-        if (checked == false) {
-          CommonConfirmDialog(
-              gFFI.dialogManager, translate('cancel-bot-confirm-tip'), () {
-            changeBot(callback: updateBot);
-          });
-        } else {
-          changeBot(callback: updateBot);
-        }
-      }
-
-      final bot = GestureDetector(
-        child: Tooltip(
-          waitDuration: Duration(milliseconds: 300),
-          message: translate("enable-bot-tip"),
-          child: InkWell(
-              child: Obx(() => Row(
-                    children: [
-                      Checkbox(
-                              value: hasBot.value,
-                              onChanged: enabled ? onChangedBot : null)
-                          .marginOnly(right: 5),
-                      Expanded(
-                          child: Text(
-                        translate('Telegram bot'),
-                        style: TextStyle(
-                            color: disabledTextColor(context, enabled)),
-                      ))
-                    ],
-                  ))),
-        ),
-        onTap: () {
-          onChangedBot(!hasBot.value);
-        },
-      ).marginOnly(left: _kCheckBoxLeftMargin + 30);
-
-      final trust = Row(
-        children: [
-          Flexible(
-            child: Tooltip(
-              waitDuration: Duration(milliseconds: 300),
-              message: translate("enable-trusted-devices-tip"),
-              child: _OptionCheckBox(context, "Enable trusted devices",
-                  kOptionEnableTrustedDevices,
-                  optSetter: (key, value) async {
+        Tooltip(
+          waitDuration: const Duration(milliseconds: 300),
+          message: translate('enable-trusted-devices-tip'),
+          child: _OptionCheckBox(
+              context, 'Enable trusted devices', kOptionEnableTrustedDevices,
+              switchIcon: Icons.devices_outlined,
+              enabled: !locked,
+              optSetter: (key, value) async {
                 try {
                   await mainSetBoolOption(key, value);
                 } catch (error) {
                   showToast(error.toString());
                 }
               },
-                  enabled: !locked, update: (v) {
-                setState(() {});
-              }),
-            ),
+              update: (_) => update()),
+        ),
+        if (trusted)
+          Wrap(
+            spacing: 20,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              trustedDeviceExpiration(enabled: !locked, onChanged: update),
+              OutlinedButton(
+                onPressed: locked ? null : manageTrustedDeviceDialog,
+                child: Text(translate('Manage trusted devices')),
+              ),
+            ],
           ),
-          if (mainGetBoolOptionSync(kOptionEnableTrustedDevices))
-            ElevatedButton(
-                onPressed: locked
-                    ? null
-                    : () {
-                        manageTrustedDeviceDialog();
-                      },
-                child: Text(translate('Manage trusted devices')))
-        ],
-      ).marginOnly(left: 30);
-
-      return Column(
-        children: [
-          tfa,
-          bot,
-          trust,
-          if (mainGetBoolOptionSync(kOptionEnableTrustedDevices))
-            trustedDeviceExpiration(
-              enabled: !locked,
-              onChanged: () {
-                if (mounted) setState(() {});
-              },
-            ).marginOnly(
-              left: _kCheckBoxLeftMargin + 20 + _kContentHSubMargin,
-              top: _kContentHMargin,
-            ),
-        ],
-      );
+      ],
+    ];
+    if (!isDesktop) {
+      return _Card(title: '2FA', children: [
+        CapyLinkSecurityOption(
+            label: 'enable-2fa-title',
+            icon: Icons.security,
+            value: enabled,
+            onChanged: locked ? null : toggle),
+        ...children,
+      ]);
     }
-
-    return tmpWrapper();
+    return CapyLinkSettingsSection(
+      title: translate('enable-2fa-title'),
+      action: Align(
+        widthFactor: .66,
+        heightFactor: .66,
+        child:
+            CapyLinkSwitch(value: enabled, onChanged: locked ? null : toggle),
+      ),
+      children: children,
+    );
   }
 
   Widget changeId() {
     return ChangeNotifierProvider.value(
         value: gFFI.serverModel,
-        child: Consumer<ServerModel>(builder: ((context, model, child) {
-          return _Button('Change ID', changeIdDialog,
-              enabled: !locked && model.connectStatus > 0);
-        })));
+        child: Consumer<ServerModel>(builder: (context, model, child) {
+          final enabled = !locked && model.connectStatus > 0;
+          if (isDesktop) {
+            return CapyLinkSettingsSection(
+              title: translate('ID'),
+              action: OutlinedButton(
+                onPressed: enabled ? changeIdDialog : null,
+                child: Text(translate('Change ID')),
+              ),
+            );
+          }
+          return _Card(title: 'ID', children: [
+            _Button('Change ID', changeIdDialog, enabled: enabled),
+          ]);
+        }));
   }
 
-  Widget permissions(context) {
-    bool enabled = !locked;
-    // Simple temp wrapper for PR check
-    tmpWrapper() {
-      String accessMode = bind.mainGetOptionSync(key: kOptionAccessMode);
-      _AccessMode mode;
-      if (accessMode == 'full') {
-        mode = _AccessMode.full;
-      } else if (accessMode == 'view') {
-        mode = _AccessMode.view;
-      } else {
-        mode = _AccessMode.custom;
-      }
-      String initialKey;
-      bool? fakeValue;
-      switch (mode) {
-        case _AccessMode.custom:
-          initialKey = '';
-          fakeValue = null;
-          break;
-        case _AccessMode.full:
-          initialKey = 'full';
-          fakeValue = true;
-          break;
-        case _AccessMode.view:
-          initialKey = 'view';
-          fakeValue = false;
-          break;
-      }
-
-      return _Card(title: 'Permissions', children: [
-        ComboBox(
-            keys: [
-              defaultOptionAccessMode,
-              'full',
-              'view',
-            ],
-            values: [
-              translate('Custom'),
-              translate('Full Access'),
-              translate('Screen Share'),
-            ],
-            enabled: enabled && !isOptionFixed(kOptionAccessMode),
-            initialKey: initialKey,
-            onChanged: (mode) async {
+  Widget permissions(BuildContext context) {
+    final mode = bind.mainGetOptionSync(key: kOptionAccessMode);
+    final forcedValue = switch (mode) {
+      'full' => true,
+      'view' => false,
+      _ => null,
+    };
+    final select = CapyLinkSettingsSelect(
+      options: {
+        defaultOptionAccessMode: translate('Custom'),
+        'full': translate('Full Access'),
+        'view': translate('Screen Share'),
+      },
+      value: mode,
+      onChanged: locked || isOptionFixed(kOptionAccessMode)
+          ? null
+          : (mode) async {
               await bind.mainSetOption(key: kOptionAccessMode, value: mode);
-              setState(() {});
-            }).marginOnly(left: _kContentHMargin),
-        Column(
-          children: [
-            _OptionCheckBox(
-                context, 'Enable keyboard/mouse', kOptionEnableKeyboard,
-                enabled: enabled, fakeValue: fakeValue),
-            if (isWindows)
-              _OptionCheckBox(
-                  context, 'Enable remote printer', kOptionEnableRemotePrinter,
-                  enabled: enabled, fakeValue: fakeValue),
-            _OptionCheckBox(context, 'Enable clipboard', kOptionEnableClipboard,
-                enabled: enabled, fakeValue: fakeValue),
-            _OptionCheckBox(
-                context, 'Enable file transfer', kOptionEnableFileTransfer,
-                enabled: enabled, fakeValue: fakeValue),
-            _OptionCheckBox(context, 'Enable audio', kOptionEnableAudio,
-                enabled: enabled, fakeValue: fakeValue),
-            _OptionCheckBox(context, 'Enable camera', kOptionEnableCamera,
-                enabled: enabled, fakeValue: fakeValue),
-            _OptionCheckBox(context, 'Enable terminal', kOptionEnableTerminal,
-                enabled: enabled, fakeValue: fakeValue),
-            _OptionCheckBox(
-                context, 'Enable TCP tunneling', kOptionEnableTunnel,
-                enabled: enabled, fakeValue: fakeValue),
-            _OptionCheckBox(
-                context, 'Enable remote restart', kOptionEnableRemoteRestart,
-                enabled: enabled, fakeValue: fakeValue),
-            _OptionCheckBox(
-                context, 'Enable recording session', kOptionEnableRecordSession,
-                enabled: enabled, fakeValue: fakeValue),
-            if (isWindows)
-              _OptionCheckBox(context, 'Enable blocking user input',
-                  kOptionEnableBlockInput,
-                  enabled: enabled, fakeValue: fakeValue),
-            if (bind.mainSupportedPrivacyModeImpls() != '[]')
-              _OptionCheckBox(
-                  context, 'Enable privacy mode', kOptionEnablePrivacyMode,
-                  enabled: enabled, fakeValue: fakeValue),
-            _OptionCheckBox(context, 'Enable remote configuration modification',
-                kOptionAllowRemoteConfigModification,
-                enabled: enabled, fakeValue: fakeValue),
-          ],
+              if (mounted) setState(() {});
+            },
+    );
+    final permissions = [
+      ('Enable keyboard/mouse', kOptionEnableKeyboard, Icons.keyboard_outlined),
+      if (isWindows)
+        (
+          'Enable remote printer',
+          kOptionEnableRemotePrinter,
+          Icons.print_outlined
         ),
+      (
+        'Enable clipboard',
+        kOptionEnableClipboard,
+        Icons.content_paste_outlined
+      ),
+      (
+        'Enable file transfer',
+        kOptionEnableFileTransfer,
+        Icons.folder_open_rounded
+      ),
+      ('Enable audio', kOptionEnableAudio, Icons.volume_up_outlined),
+      ('Enable camera', kOptionEnableCamera, Icons.videocam_outlined),
+      ('Enable terminal', kOptionEnableTerminal, Icons.terminal_rounded),
+      ('Enable TCP tunneling', kOptionEnableTunnel, Icons.swap_horiz_rounded),
+      (
+        'Enable remote restart',
+        kOptionEnableRemoteRestart,
+        Icons.restart_alt_rounded
+      ),
+      (
+        'Enable recording session',
+        kOptionEnableRecordSession,
+        Icons.fiber_manual_record_outlined
+      ),
+      if (isWindows)
+        (
+          'Enable blocking user input',
+          kOptionEnableBlockInput,
+          Icons.block_rounded
+        ),
+      if (bind.mainSupportedPrivacyModeImpls() != '[]')
+        (
+          'Enable privacy mode',
+          kOptionEnablePrivacyMode,
+          Icons.visibility_off_outlined
+        ),
+      (
+        'Enable remote configuration modification',
+        kOptionAllowRemoteConfigModification,
+        Icons.tune_rounded
+      ),
+    ];
+    final rows = [
+      for (final (label, key, icon) in permissions)
+        _OptionCheckBox(context, label, key,
+            switchIcon: icon, enabled: !locked, fakeValue: forcedValue),
+    ];
+    if (!isDesktop) {
+      return _Card(title: 'Permissions', children: [
+        select.marginOnly(left: _kContentHMargin),
+        ...rows,
       ]);
     }
-
-    return tmpWrapper();
+    return CapyLinkSettingsSection(
+      title: translate('Permissions'),
+      action: select,
+      children: [
+        LayoutBuilder(builder: (context, size) {
+          const gap = 40.0;
+          return Wrap(spacing: gap, children: [
+            for (final row in rows)
+              SizedBox(width: (size.maxWidth - gap) / 2, child: row),
+          ]);
+        }),
+      ],
+    );
   }
 
   Widget password(BuildContext context) {
     return ChangeNotifierProvider.value(
-        value: gFFI.serverModel,
-        child: Consumer<ServerModel>(builder: ((context, model, child) {
-          List<String> passwordKeys = [
-            kUseTemporaryPassword,
-            kUsePermanentPassword,
-            kUseBothPasswords,
-          ];
-          List<String> passwordValues = [
-            translate('Use one-time password'),
-            translate('Use permanent password'),
-            translate('Use both passwords'),
-          ];
-          bool tmpEnabled = model.verificationMethod != kUsePermanentPassword;
-          bool permEnabled = model.verificationMethod != kUseTemporaryPassword;
-          String currentValue =
-              passwordValues[passwordKeys.indexOf(model.verificationMethod)];
-          List<Widget> radios = passwordValues
-              .map((value) => _Radio<String>(
-                    context,
-                    value: value,
-                    groupValue: currentValue,
-                    label: value,
-                    onChanged: locked
-                        ? null
-                        : ((value) async {
-                            callback() async {
-                              await model.setVerificationMethod(
-                                  passwordKeys[passwordValues.indexOf(value)]);
-                              await model.updatePasswordModel();
-                            }
+      value: gFFI.serverModel,
+      child: Consumer<ServerModel>(builder: (context, model, child) {
+        final temporary =
+            !locked && model.verificationMethod != kUsePermanentPassword;
+        final permanent =
+            !locked && model.verificationMethod != kUseTemporaryPassword;
+        final select = CapyLinkSettingsSelect(
+          options: {
+            'password': translate('Accept sessions via password'),
+            'click': translate('Accept sessions via click'),
+            defaultOptionApproveMode: translate('Accept sessions via both'),
+          },
+          value: ['password', 'click'].contains(model.approveMode)
+              ? model.approveMode
+              : defaultOptionApproveMode,
+          onChanged: locked || isOptionFixed(kOptionApproveMode)
+              ? null
+              : (value) async {
+                  await model.setApproveMode(value);
+                  await model.updatePasswordModel();
+                },
+        );
 
-                            if (value ==
-                                    passwordValues[passwordKeys
-                                        .indexOf(kUsePermanentPassword)] &&
-                                (await bind.mainGetCommon(
-                                        key: "permanent-password-set")) !=
-                                    "true") {
-                              if (isChangePermanentPasswordDisabled()) {
-                                await callback();
-                                return;
-                              }
-                              setPasswordDialog(notEmptyCallback: callback);
-                            } else {
-                              await callback();
-                            }
-                          }),
-                  ))
-              .toList();
-
-          var onChanged = tmpEnabled && !locked
-              ? (value) {
-                  if (value != null) {
-                    () async {
-                      await model.setTemporaryPasswordLength(value.toString());
-                      await model.updatePasswordModel();
-                    }();
-                  }
-                }
-              : null;
-          List<Widget> lengthRadios = ['6', '8', '10']
-              .map((value) => GestureDetector(
-                    child: Row(
-                      children: [
-                        Radio(
-                            value: value,
-                            groupValue: model.temporaryPasswordLength,
-                            onChanged: onChanged),
-                        Text(
-                          value,
-                          style: TextStyle(
-                              color: disabledTextColor(
-                                  context, onChanged != null)),
-                        ),
-                      ],
-                    ).paddingOnly(right: 10),
-                    onTap: () => onChanged?.call(value),
-                  ))
-              .toList();
-
-          final isOptFixedNumOTP =
-              isOptionFixed(kOptionAllowNumericOneTimePassword);
-          final isNumOPTChangable = !isOptFixedNumOTP && tmpEnabled && !locked;
-          final numericOneTimePassword = GestureDetector(
-            child: InkWell(
-                child: Row(
-              children: [
-                Checkbox(
-                        value: model.allowNumericOneTimePassword,
-                        onChanged: isNumOPTChangable
-                            ? (bool? v) {
-                                model.switchAllowNumericOneTimePassword();
-                              }
-                            : null)
-                    .marginOnly(right: 5),
-                Expanded(
-                    child: Text(
-                  translate('Numeric one-time password'),
-                  style: TextStyle(
-                      color: disabledTextColor(context, isNumOPTChangable)),
-                ))
-              ],
-            )),
-            onTap: isNumOPTChangable
-                ? () => model.switchAllowNumericOneTimePassword()
-                : null,
-          ).marginOnly(left: _kContentHSubMargin - 5);
-
-          final modeKeys = <String>[
-            'password',
-            'click',
-            defaultOptionApproveMode
-          ];
-          final modeValues = [
-            translate('Accept sessions via password'),
-            translate('Accept sessions via click'),
-            translate('Accept sessions via both'),
-          ];
-          var modeInitialKey = model.approveMode;
-          if (!modeKeys.contains(modeInitialKey)) {
-            modeInitialKey = defaultOptionApproveMode;
+        Future<void> choosePassword(String method) async {
+          Future<void> save() async {
+            await model.setVerificationMethod(method);
+            await model.updatePasswordModel();
           }
-          final usePassword = model.approveMode != 'click';
 
-          final isApproveModeFixed = isOptionFixed(kOptionApproveMode);
-          return _Card(title: 'Password', children: [
-            ComboBox(
-              enabled: !locked && !isApproveModeFixed,
-              keys: modeKeys,
-              values: modeValues,
-              initialKey: modeInitialKey,
-              onChanged: (key) => model.setApproveMode(key),
-            ).marginOnly(left: _kContentHMargin),
-            if (usePassword) radios[0],
-            if (usePassword)
-              _SubLabeledWidget(
-                  context,
-                  'One-time password length',
-                  Row(
-                    children: [
-                      ...lengthRadios,
-                    ],
-                  ),
-                  enabled: tmpEnabled && !locked),
-            if (usePassword) numericOneTimePassword,
-            if (usePassword) radios[1],
-            if (usePassword && !isChangePermanentPasswordDisabled())
-              _SubButton('Set permanent password', setPasswordDialog,
-                  permEnabled && !locked),
-            // if (usePassword)
-            //   hide_cm(!locked).marginOnly(left: _kContentHSubMargin - 6),
-            if (usePassword) radios[2],
-          ]);
-        })));
-  }
+          if (method == kUsePermanentPassword &&
+              !isChangePermanentPasswordDisabled() &&
+              await bind.mainGetCommon(key: 'permanent-password-set') !=
+                  'true') {
+            setPasswordDialog(notEmptyCallback: save);
+          } else {
+            await save();
+          }
+        }
 
-  Widget more(BuildContext context) {
-    bool enabled = !locked;
-    return _Card(title: 'Security', children: [
-      shareRdp(context, enabled),
-      _OptionCheckBox(context, 'Deny LAN discovery', 'enable-lan-discovery',
-          reverse: true, enabled: enabled),
-      ...directIp(context),
-      whitelist(),
-      idWhitelist(),
-      ...autoDisconnect(context),
-      _OptionCheckBox(context, 'keep-awake-during-incoming-sessions-label',
-          kOptionKeepAwakeDuringIncomingSessions,
-          reverse: false, enabled: enabled),
-      if (bind.mainIsInstalled())
-        _OptionCheckBox(context, 'allow-only-conn-window-open-tip',
-            'allow-only-conn-window-open',
-            reverse: false, enabled: enabled),
-      if (bind.mainIsInstalled() && !isUnlockPinDisabled()) unlockPin()
-    ]);
-  }
-
-  shareRdp(BuildContext context, bool enabled) {
-    onChanged(bool b) async {
-      await bind.mainSetShareRdp(enable: b);
-      setState(() {});
-    }
-
-    bool value = bind.mainIsShareRdp();
-    return Offstage(
-      offstage: !(isWindows && bind.mainIsInstalled()),
-      child: GestureDetector(
-          child: Row(
-            children: [
-              Checkbox(
-                      value: value,
-                      onChanged: enabled ? (_) => onChanged(!value) : null)
-                  .marginOnly(right: 5),
-              Expanded(
-                child: Text(translate('Enable RDP session sharing'),
-                    style:
-                        TextStyle(color: disabledTextColor(context, enabled))),
-              )
-            ],
-          ).marginOnly(left: _kCheckBoxLeftMargin),
-          onTap: enabled ? () => onChanged(!value) : null),
+        final children = <Widget>[
+          if (model.approveMode != 'click') ...[
+            Wrap(spacing: 20, children: [
+              for (final (key, label) in const [
+                (kUseTemporaryPassword, 'Use one-time password'),
+                (kUsePermanentPassword, 'Use permanent password'),
+                (kUseBothPasswords, 'Use both passwords'),
+              ])
+                _Radio(context,
+                    value: key,
+                    groupValue: model.verificationMethod,
+                    label: label,
+                    inline: isDesktop,
+                    onChanged:
+                        locked || isOptionFixed(kOptionVerificationMethod)
+                            ? null
+                            : choosePassword),
+            ]),
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 18,
+              runSpacing: 4,
+              children: [
+                Text(translate('One-time password length'),
+                    style: TextStyle(
+                        color: disabledTextColor(context, temporary))),
+                for (final length in const ['6', '8', '10'])
+                  _Radio<String>(context,
+                      value: length,
+                      groupValue: model.temporaryPasswordLength,
+                      label: length,
+                      inline: true,
+                      onChanged: !temporary ||
+                              isOptionFixed('temporary-password-length')
+                          ? null
+                          : (value) async {
+                              await model.setTemporaryPasswordLength(value);
+                              await model.updatePasswordModel();
+                            }),
+              ],
+            ),
+            CapyLinkSecurityOption(
+              label: 'Numeric one-time password',
+              icon: Icons.pin_outlined,
+              value: model.allowNumericOneTimePassword,
+              onChanged: !temporary ||
+                      isOptionFixed(kOptionAllowNumericOneTimePassword)
+                  ? null
+                  : (_) async {
+                      await model.switchAllowNumericOneTimePassword();
+                      await model.updatePasswordModel();
+                    },
+            ),
+            if (!isChangePermanentPasswordDisabled())
+              OutlinedButton(
+                onPressed: permanent ? setPasswordDialog : null,
+                child: Text(translate('Set permanent password')),
+              ),
+          ],
+        ];
+        if (isDesktop) {
+          return CapyLinkSettingsSection(
+            title: translate('Password'),
+            action: select,
+            children: children,
+          );
+        }
+        return _Card(title: 'Password', children: [
+          select.marginOnly(left: _kContentHMargin),
+          ...children,
+        ]);
+      }),
     );
   }
 
-  List<Widget> directIp(BuildContext context) {
-    TextEditingController controller = TextEditingController();
-    update(bool v) => setState(() {});
-    RxBool applyEnabled = false.obs;
-    return [
-      _OptionCheckBox(context, 'Enable direct IP access', kOptionDirectServer,
-          update: update, enabled: !locked),
-      () {
-        // Simple temp wrapper for PR check
-        tmpWrapper() {
-          bool enabled = option2bool(kOptionDirectServer,
-              bind.mainGetOptionSync(key: kOptionDirectServer));
-          if (!enabled) applyEnabled.value = false;
-          controller.text =
-              bind.mainGetOptionSync(key: kOptionDirectAccessPort);
-          final isOptFixed = isOptionFixed(kOptionDirectAccessPort);
-          return Offstage(
-            offstage: !enabled,
-            child: _SubLabeledWidget(
-              context,
-              'Port',
-              Row(children: [
-                SizedBox(
-                  width: 95,
-                  child: TextField(
-                    controller: controller,
-                    enabled: enabled && !locked && !isOptFixed,
-                    onChanged: (_) => applyEnabled.value = true,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.allow(RegExp(
-                          r'^([0-9]|[1-9]\d|[1-9]\d{2}|[1-9]\d{3}|[1-5]\d{4}|6[0-4]\d{3}|65[0-4]\d{2}|655[0-2]\d|6553[0-5])$')),
-                    ],
-                    decoration: const InputDecoration(
-                      hintText: '21118',
-                      contentPadding:
-                          EdgeInsets.symmetric(vertical: 12, horizontal: 12),
-                    ),
-                  ).workaroundFreezeLinuxMint().marginOnly(right: 15),
-                ),
-                Obx(() => ElevatedButton(
-                      onPressed: applyEnabled.value &&
-                              enabled &&
-                              !locked &&
-                              !isOptFixed
-                          ? () async {
-                              applyEnabled.value = false;
-                              await bind.mainSetOption(
-                                  key: kOptionDirectAccessPort,
-                                  value: controller.text);
-                            }
-                          : null,
-                      child: Text(
-                        translate('Apply'),
-                      ),
-                    ))
-              ]),
-              enabled: enabled && !locked && !isOptFixed,
-            ),
-          );
+  Widget more(BuildContext context) {
+    final installed = bind.mainIsInstalled();
+    void update() {
+      if (mounted) setState(() {});
+    }
+
+    Widget whitelist({required bool byId}) {
+      final active = byId ? idWhitelistNotEmpty() : whitelistNotEmpty();
+      final fixed = isOptionFixed(byId ? kOptionIdWhitelist : kOptionWhitelist);
+      void open() {
+        if (byId) {
+          changeIdWhiteList(callback: update);
+        } else {
+          changeWhiteList(callback: update);
         }
-
-        return tmpWrapper();
-      }(),
-    ];
-  }
-
-  Widget whitelist() {
-    bool enabled = !locked;
-    // Simple temp wrapper for PR check
-    tmpWrapper() {
-      RxBool hasWhitelist = whitelistNotEmpty().obs;
-      update() async {
-        hasWhitelist.value = whitelistNotEmpty();
       }
 
-      onChanged(bool? checked) async {
-        changeWhiteList(callback: update);
-      }
+      final row = CapyLinkSecurityOption(
+        label: byId ? 'Use ID whitelisting' : 'Use IP Whitelisting',
+        icon: byId ? Icons.badge_outlined : Icons.shield_outlined,
+        warning: active,
+        value: active,
+        onChanged: locked || fixed ? null : (_) => open(),
+      );
+      return Tooltip(
+        message: translate(byId ? 'id_whitelist_tip' : 'whitelist_tip'),
+        child: fixed && !locked ? InkWell(onTap: open, child: row) : row,
+      );
+    }
 
-      final isOptFixed = isOptionFixed(kOptionWhitelist);
-      return GestureDetector(
-        child: Tooltip(
-          message: translate('whitelist_tip'),
-          child: Obx(() => Row(
-                children: [
-                  Checkbox(
-                          value: hasWhitelist.value,
-                          onChanged: enabled && !isOptFixed ? onChanged : null)
-                      .marginOnly(right: 5),
-                  Offstage(
-                    offstage: !hasWhitelist.value,
-                    child: MouseRegion(
-                      child: const Icon(Icons.warning_amber_rounded,
-                              color: Color.fromARGB(255, 255, 204, 0))
-                          .marginOnly(right: 5),
-                      cursor: SystemMouseCursors.click,
-                    ),
-                  ),
-                  Expanded(
-                      child: Text(
-                    translate('Use IP Whitelisting'),
-                    style:
-                        TextStyle(color: disabledTextColor(context, enabled)),
-                  ))
-                ],
-              )),
+    return _Card(title: isDesktop ? 'Other' : 'Security', children: [
+      if (isWindows && installed)
+        CapyLinkSecurityOption(
+          label: 'Enable RDP session sharing',
+          icon: Icons.desktop_windows_outlined,
+          value: bind.mainIsShareRdp(),
+          onChanged: locked
+              ? null
+              : (value) async {
+                  await bind.mainSetShareRdp(enable: value);
+                  update();
+                },
         ),
-        onTap: enabled
-            ? () {
-                onChanged(!hasWhitelist.value);
-              }
-            : null,
-      ).marginOnly(left: _kCheckBoxLeftMargin);
-    }
-
-    return tmpWrapper();
-  }
-
-  Widget idWhitelist() {
-    bool enabled = !locked;
-    RxBool hasIdWhitelist = idWhitelistNotEmpty().obs;
-    update() async {
-      hasIdWhitelist.value = idWhitelistNotEmpty();
-    }
-
-    onChanged(bool? checked) async {
-      changeIdWhiteList(callback: update);
-    }
-
-    final isOptFixed = isOptionFixed(kOptionIdWhitelist);
-    return GestureDetector(
-      child: Tooltip(
-        message: translate('id_whitelist_tip'),
-        child: Obx(() => Row(
-              children: [
-                Checkbox(
-                        value: hasIdWhitelist.value,
-                        onChanged: enabled && !isOptFixed ? onChanged : null)
-                    .marginOnly(right: 5),
-                Offstage(
-                  offstage: !hasIdWhitelist.value,
-                  child: MouseRegion(
-                    child: const Icon(Icons.warning_amber_rounded,
-                            color: Color.fromARGB(255, 255, 204, 0))
-                        .marginOnly(right: 5),
-                    cursor: SystemMouseCursors.click,
-                  ),
-                ),
-                Expanded(
-                    child: Text(
-                  translate('Use ID whitelisting'),
-                  style: TextStyle(color: disabledTextColor(context, enabled)),
-                ))
-              ],
-            )),
-      ),
-      onTap: enabled
-          ? () {
-              onChanged(!hasIdWhitelist.value);
-            }
-          : null,
-    ).marginOnly(left: _kCheckBoxLeftMargin);
+      _OptionCheckBox(context, 'Deny LAN discovery', kOptionEnableLanDiscovery,
+          switchIcon: Icons.lan_outlined, reverse: true, enabled: !locked),
+      _OptionCheckBox(context, 'Enable direct IP access', kOptionDirectServer,
+          switchIcon: Icons.link_rounded,
+          update: (_) => update(),
+          enabled: !locked),
+      if (mainGetBoolOptionSync(kOptionDirectServer))
+        CapyLinkSecurityNumber(
+          key: const ValueKey(kOptionDirectAccessPort),
+          label: 'Port',
+          option: kOptionDirectAccessPort,
+          hint: '21118',
+          enabled: !locked && !isOptionFixed(kOptionDirectAccessPort),
+        ),
+      whitelist(byId: false),
+      whitelist(byId: true),
+      _OptionCheckBox(
+          context, 'auto_disconnect_option_tip', kOptionAllowAutoDisconnect,
+          switchIcon: Icons.timer_outlined,
+          update: (_) => update(),
+          enabled: !locked),
+      if (mainGetBoolOptionSync(kOptionAllowAutoDisconnect))
+        CapyLinkSecurityNumber(
+          key: const ValueKey(kOptionAutoDisconnectTimeout),
+          label: 'Timeout in minutes',
+          option: kOptionAutoDisconnectTimeout,
+          hint: '10',
+          enabled: !locked && !isOptionFixed(kOptionAutoDisconnectTimeout),
+        ),
+      _OptionCheckBox(context, 'keep-awake-during-incoming-sessions-label',
+          kOptionKeepAwakeDuringIncomingSessions,
+          switchIcon: Icons.wb_sunny_outlined, enabled: !locked),
+      if (installed)
+        _OptionCheckBox(context, 'allow-only-conn-window-open-tip',
+            'allow-only-conn-window-open',
+            switchIcon: Icons.web_asset_rounded, enabled: !locked),
+      if (installed && !isUnlockPinDisabled())
+        CapyLinkSecurityOption(
+          label: 'Unlock with PIN',
+          icon: Icons.lock_outline_rounded,
+          value: bind.mainGetUnlockPin().isNotEmpty,
+          onChanged: locked
+              ? null
+              : (_) => changeUnlockPinDialog(bind.mainGetUnlockPin(), update),
+        ),
+    ]);
   }
 
   Widget hide_cm(bool enabled) {
@@ -1729,100 +1584,6 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
               ));
         }));
   }
-
-  List<Widget> autoDisconnect(BuildContext context) {
-    TextEditingController controller = TextEditingController();
-    update(bool v) => setState(() {});
-    RxBool applyEnabled = false.obs;
-    return [
-      _OptionCheckBox(
-          context, 'auto_disconnect_option_tip', kOptionAllowAutoDisconnect,
-          update: update, enabled: !locked),
-      () {
-        bool enabled = option2bool(kOptionAllowAutoDisconnect,
-            bind.mainGetOptionSync(key: kOptionAllowAutoDisconnect));
-        if (!enabled) applyEnabled.value = false;
-        controller.text =
-            bind.mainGetOptionSync(key: kOptionAutoDisconnectTimeout);
-        final isOptFixed = isOptionFixed(kOptionAutoDisconnectTimeout);
-        return Offstage(
-          offstage: !enabled,
-          child: _SubLabeledWidget(
-            context,
-            'Timeout in minutes',
-            Row(children: [
-              SizedBox(
-                width: 95,
-                child: TextField(
-                  controller: controller,
-                  enabled: enabled && !locked && !isOptFixed,
-                  onChanged: (_) => applyEnabled.value = true,
-                  inputFormatters: [
-                    FilteringTextInputFormatter.allow(RegExp(
-                        r'^([0-9]|[1-9]\d|[1-9]\d{2}|[1-9]\d{3}|[1-5]\d{4}|6[0-4]\d{3}|65[0-4]\d{2}|655[0-2]\d|6553[0-5])$')),
-                  ],
-                  decoration: const InputDecoration(
-                    hintText: '10',
-                    contentPadding:
-                        EdgeInsets.symmetric(vertical: 12, horizontal: 12),
-                  ),
-                ).workaroundFreezeLinuxMint().marginOnly(right: 15),
-              ),
-              Obx(() => ElevatedButton(
-                    onPressed:
-                        applyEnabled.value && enabled && !locked && !isOptFixed
-                            ? () async {
-                                applyEnabled.value = false;
-                                await bind.mainSetOption(
-                                    key: kOptionAutoDisconnectTimeout,
-                                    value: controller.text);
-                              }
-                            : null,
-                    child: Text(
-                      translate('Apply'),
-                    ),
-                  ))
-            ]),
-            enabled: enabled && !locked && !isOptFixed,
-          ),
-        );
-      }(),
-    ];
-  }
-
-  Widget unlockPin() {
-    bool enabled = !locked;
-    RxString unlockPin = bind.mainGetUnlockPin().obs;
-    update() async {
-      unlockPin.value = bind.mainGetUnlockPin();
-    }
-
-    onChanged(bool? checked) async {
-      changeUnlockPinDialog(unlockPin.value, update);
-    }
-
-    final isOptFixed = isOptionFixed(kOptionWhitelist);
-    return GestureDetector(
-      child: Obx(() => Row(
-            children: [
-              Checkbox(
-                      value: unlockPin.isNotEmpty,
-                      onChanged: enabled && !isOptFixed ? onChanged : null)
-                  .marginOnly(right: 5),
-              Expanded(
-                  child: Text(
-                translate('Unlock with PIN'),
-                style: TextStyle(color: disabledTextColor(context, enabled)),
-              ))
-            ],
-          )),
-      onTap: enabled
-          ? () {
-              onChanged(!unlockPin.isNotEmpty);
-            }
-          : null,
-    ).marginOnly(left: _kCheckBoxLeftMargin);
-  }
 }
 
 class _Network extends StatefulWidget {
@@ -1847,12 +1608,7 @@ class _NetworkState extends State<_Network> with AutomaticKeepAliveClientMixin {
         locked = false;
         setState(() => {});
       }),
-      preventMouseKeyBuilder(
-        block: locked,
-        child: Column(children: [
-          network(context),
-        ]),
-      ),
+      preventMouseKeyBuilder(block: locked, child: network(context)),
     ]).marginOnly(bottom: _kListViewBottomMargin);
   }
 
@@ -1868,149 +1624,86 @@ class _NetworkState extends State<_Network> with AutomaticKeepAliveClientMixin {
       return Offstage();
     }
 
-    // Helper function to create network setting ListTiles
-    Widget listTile({
-      required IconData icon,
-      required String title,
-      VoidCallback? onTap,
-      Widget? trailing,
-      bool showTooltip = false,
-      String tooltipMessage = '',
-    }) {
-      final titleWidget = showTooltip
-          ? Row(
-              children: [
-                Tooltip(
-                  waitDuration: Duration(milliseconds: 1000),
-                  message: translate(tooltipMessage),
-                  child: Row(
-                    children: [
-                      Text(
-                        translate(title),
-                        style: TextStyle(fontSize: _kContentFontSize),
-                      ),
-                      SizedBox(width: 5),
-                      Icon(
-                        Icons.help_outline,
-                        size: 14,
-                        color: Theme.of(context)
-                            .textTheme
-                            .titleLarge
-                            ?.color
-                            ?.withOpacity(0.7),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            )
-          : Text(
-              translate(title),
-              style: TextStyle(fontSize: _kContentFontSize),
-            );
+    const rowInset = EdgeInsetsDirectional.only(start: 8);
 
+    Widget configure(IconData icon, String title, VoidCallback open) {
+      final theme = Theme.of(context);
       return ListTile(
-        leading: Icon(icon, color: _accentColor),
-        title: titleWidget,
         enabled: !locked,
-        onTap: onTap,
-        trailing: trailing,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-        ),
-        contentPadding: EdgeInsets.symmetric(horizontal: 16),
-        minLeadingWidth: 0,
+        onTap: locked ? null : open,
+        leading: Icon(icon, size: 19),
+        iconColor: theme.brightness == Brightness.dark
+            ? Colors.white60
+            : const Color(0xff677283),
+        title: Text(translate(title),
+            style: theme.textTheme.bodyMedium
+                ?.copyWith(color: locked ? theme.disabledColor : null)),
+        trailing: isDesktop
+            ? const SizedBox(
+                width: 40, child: Icon(Icons.chevron_right_rounded, size: 20))
+            : null,
+        shape: const RoundedRectangleBorder(borderRadius: capyButtonCorners),
+        hoverColor: isDesktop ? CapyLinkMenu(context).highlight : null,
+        contentPadding: isDesktop ? rowInset : null,
         horizontalTitleGap: 10,
+        minLeadingWidth: 0,
       );
     }
 
-    Widget switchWidget(IconData icon, String title, String tooltipMessage,
-            String optionKey) =>
-        listTile(
+    Widget connection(IconData icon, String label, String tip, String key) {
+      final udp = key == kOptionDisableUdp;
+      return Padding(
+        padding: rowInset,
+        child: CapyLinkSecurityOption(
+          label: label,
           icon: icon,
-          title: title,
-          showTooltip: true,
-          tooltipMessage: tooltipMessage,
-          trailing: Switch(
-            value: mainGetBoolOptionSync(optionKey),
-            onChanged: locked || isOptionFixed(optionKey)
-                ? null
-                : (value) {
-                    mainSetBoolOption(optionKey, value);
-                    setState(() {});
-                  },
-          ),
-        );
-
-    final outgoingOnly = bind.isOutgoingOnly();
-
-    final divider = const Divider(height: 1, indent: 16, endIndent: 16);
-    return _Card(
-      title: 'Network',
-      children: [
-        Container(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (!hideServer)
-                listTile(
-                  icon: Icons.dns_outlined,
-                  title: 'ID/Relay Server',
-                  onTap: () => showServerSettings(gFFI.dialogManager, setState),
-                ),
-              if (!hideProxy && !hideServer) divider,
-              if (!hideProxy)
-                listTile(
-                  icon: Icons.network_ping_outlined,
-                  title: 'Socks5/Http(s) Proxy',
-                  onTap: changeSocks5Proxy,
-                ),
-              if (!hideWebSocket && (!hideServer || !hideProxy)) divider,
-              if (!hideWebSocket)
-                switchWidget(
-                    Icons.web_asset_outlined,
-                    'Use WebSocket',
-                    '${translate('websocket_tip')}\n\n${translate('server-oss-not-support-tip')}',
-                    kOptionAllowWebSocket),
-              if (!isWeb)
-                Column(
-                  children: [
-                    if (!hideServer || !hideProxy || !hideWebSocket) divider,
-                    switchWidget(
-                        Icons.no_encryption_outlined,
-                        'Allow insecure TLS fallback',
-                        'allow-insecure-tls-fallback-tip',
-                        kOptionAllowInsecureTLSFallback),
-                    if (!outgoingOnly) divider,
-                    if (!outgoingOnly)
-                      listTile(
-                        icon: Icons.lan_outlined,
-                        title: 'Disable UDP',
-                        showTooltip: true,
-                        tooltipMessage:
-                            '${translate('disable-udp-tip')}\n\n${translate('server-oss-not-support-tip')}',
-                        trailing: Switch(
-                          value: bind.mainGetOptionSync(
-                                  key: kOptionDisableUdp) ==
-                              'Y',
-                          onChanged:
-                              locked || isOptionFixed(kOptionDisableUdp)
-                                  ? null
-                                  : (value) async {
-                                      await bind.mainSetOption(
-                                          key: kOptionDisableUdp,
-                                          value: value ? 'Y' : 'N');
-                                      setState(() {});
-                                    },
-                        ),
-                      ),
-                  ],
-                ),
-            ],
-          ),
+          description: translate(tip),
+          tooltip: key == kOptionAllowInsecureTLSFallback
+              ? null
+              : translate('server-oss-not-support-tip'),
+          value: udp
+              ? bind.mainGetOptionSync(key: key) == 'Y'
+              : mainGetBoolOptionSync(key),
+          onChanged: locked || isOptionFixed(key)
+              ? null
+              : (value) async {
+                  if (udp) {
+                    await bind.mainSetOption(
+                        key: key, value: value ? 'Y' : 'N');
+                  } else {
+                    await mainSetBoolOption(key, value);
+                  }
+                  if (mounted) setState(() {});
+                },
         ),
-      ],
-    );
+      );
+    }
+
+    return Column(children: [
+      if (!hideServer || !hideProxy)
+        _Card(title: isDesktop ? 'Server' : 'Network', children: [
+          if (!hideServer)
+            configure(Icons.dns_outlined, 'ID/Relay Server',
+                () => showServerSettings(gFFI.dialogManager, setState)),
+          if (!hideProxy)
+            configure(Icons.network_ping_outlined, 'Socks5/Http(s) Proxy',
+                changeSocks5Proxy),
+        ]),
+      if (!isWeb)
+        _Card(title: 'Connection', children: [
+          if (!hideWebSocket)
+            connection(Icons.web_asset_outlined, 'Use WebSocket',
+                'websocket_tip', kOptionAllowWebSocket),
+          connection(
+              Icons.lock_open_outlined,
+              'Allow insecure TLS fallback',
+              'allow-insecure-tls-fallback-tip',
+              kOptionAllowInsecureTLSFallback),
+          if (!bind.isOutgoingOnly())
+            connection(Icons.lan_outlined, 'Disable UDP', 'disable-udp-tip',
+                kOptionDisableUdp),
+        ]),
+    ]);
   }
 }
 
@@ -2043,120 +1736,96 @@ class _DisplayState extends State<_Display> {
   Widget build(BuildContext context) {
     final scrollController = ScrollController();
     return ListView(controller: scrollController, children: [
-      viewStyle(context),
-      scrollStyle(context),
-      imageQuality(context),
-      codec(context),
+      defaultChoice('Default View Style', kOptionViewStyle, {
+        kRemoteViewStyleOriginal: 'Scale original',
+        kRemoteViewStyleAdaptive: 'Scale adaptive',
+      }),
+      defaultChoice('Default Scroll Style', kOptionScrollStyle, {
+        kRemoteScrollStyleAuto: 'ScrollAuto',
+        kRemoteScrollStyleBar: 'Scrollbar',
+        if (!isWeb) kRemoteScrollStyleEdge: 'ScrollEdge',
+      }),
+      defaultChoice('Default Image Quality', kOptionImageQuality, {
+        kRemoteImageQualityBest: 'Good image quality',
+        kRemoteImageQualityBalanced: 'Balanced',
+        kRemoteImageQualityLow: 'Optimize reaction time',
+        kRemoteImageQualityCustom: 'Custom',
+      }),
+      codec(),
       if (isDesktop) trackpadSpeed(context),
-      if (shouldShowKeyboardModeSetting()) keyboardMode(),
-      if (!isWeb) privacyModeImpl(context),
+      if (shouldShowKeyboardModeSetting())
+        defaultChoice('Keyboard mode', kOptionKeyboardMode, {
+          kKeyMapMode: 'Map mode',
+          kKeyTranslateMode: 'Translate mode',
+          kKeyLegacyMode: 'Legacy mode',
+        }),
+      if (!isWeb) privacyModeImpl(),
       other(context),
     ]).marginOnly(bottom: _kListViewBottomMargin);
   }
 
-  Widget viewStyle(BuildContext context) {
-    final isOptFixed = isOptionFixed(kOptionViewStyle);
+  Widget defaultChoice(String title, String key, Map<String, String> options) {
+    final value = bind.mainGetUserDefaultOption(key: key);
+    final fixed = isOptionFixed(key);
     onChanged(String value) async {
-      await bind.mainSetUserDefaultOption(key: kOptionViewStyle, value: value);
-      setState(() {});
+      await bind.mainSetUserDefaultOption(key: key, value: value);
+      if (mounted) setState(() {});
     }
 
-    final groupValue = bind.mainGetUserDefaultOption(key: kOptionViewStyle);
-    return _Card(title: 'Default View Style', children: [
-      _Radio(context,
-          value: kRemoteViewStyleOriginal,
-          groupValue: groupValue,
-          label: 'Scale original',
-          onChanged: isOptFixed ? null : onChanged),
-      _Radio(context,
-          value: kRemoteViewStyleAdaptive,
-          groupValue: groupValue,
-          label: 'Scale adaptive',
-          onChanged: isOptFixed ? null : onChanged),
-    ]);
+    final children = <Widget>[
+      if (key == kOptionImageQuality && value == kRemoteImageQualityCustom)
+        customImageQualitySetting(),
+      if (!isWeb &&
+          key == kOptionScrollStyle &&
+          value == kRemoteScrollStyleEdge)
+        EdgeThicknessControl(
+          value: double.tryParse(bind.mainGetUserDefaultOption(
+                  key: kOptionEdgeScrollEdgeThickness)) ??
+              100.0,
+          onChanged: isOptionFixed(kOptionEdgeScrollEdgeThickness)
+              ? null
+              : (value) async {
+                  await bind.mainSetUserDefaultOption(
+                      key: kOptionEdgeScrollEdgeThickness,
+                      value: value.round().toString());
+                  if (mounted) setState(() {});
+                },
+        ),
+    ];
+    return choice(title, options, value, fixed ? null : onChanged,
+        dropdown: key == kOptionKeyboardMode, children: children);
   }
 
-  Widget scrollStyle(BuildContext context) {
-    final isOptFixed = isOptionFixed(kOptionScrollStyle);
-    onChanged(String value) async {
-      await bind.mainSetUserDefaultOption(
-          key: kOptionScrollStyle, value: value);
-      setState(() {});
+  Widget choice(String title, Map<String, String> options, String value,
+      ValueChanged<String>? onChanged,
+      {bool dropdown = false, List<Widget> children = const []}) {
+    if (dropdown || (isDesktop && options.length > 3)) {
+      final select = CapyLinkSettingsSelect(
+        options: options.map((key, label) => MapEntry(key, translate(label))),
+        value: value,
+        onChanged: onChanged,
+      );
+      if (isDesktop) {
+        return CapyLinkSettingsSection(
+            title: translate(title), action: select, children: children);
+      }
+      return _Card(title: title, children: [
+        select.marginOnly(left: _kContentHMargin),
+        ...children,
+      ]);
     }
-
-    final groupValue = bind.mainGetUserDefaultOption(key: kOptionScrollStyle);
-
-    onEdgeScrollEdgeThicknessChanged(double value) async {
-      await bind.mainSetUserDefaultOption(
-          key: kOptionEdgeScrollEdgeThickness, value: value.round().toString());
-      setState(() {});
-    }
-
-    return _Card(title: 'Default Scroll Style', children: [
-      _Radio(context,
-          value: kRemoteScrollStyleAuto,
-          groupValue: groupValue,
-          label: 'ScrollAuto',
-          onChanged: isOptFixed ? null : onChanged),
-      _Radio(context,
-          value: kRemoteScrollStyleBar,
-          groupValue: groupValue,
-          label: 'Scrollbar',
-          onChanged: isOptFixed ? null : onChanged),
-      if (!isWeb) ...[
+    final radios = [
+      for (final option in options.entries)
         _Radio(context,
-            value: kRemoteScrollStyleEdge,
-            groupValue: groupValue,
-            label: 'ScrollEdge',
-            onChanged: isOptFixed ? null : onChanged),
-        Offstage(
-            offstage: groupValue != kRemoteScrollStyleEdge,
-            child: EdgeThicknessControl(
-              value: double.tryParse(bind.mainGetUserDefaultOption(
-                      key: kOptionEdgeScrollEdgeThickness)) ??
-                  100.0,
-              onChanged: isOptionFixed(kOptionEdgeScrollEdgeThickness)
-                  ? null
-                  : onEdgeScrollEdgeThicknessChanged,
-            )),
-      ],
-    ]);
-  }
-
-  Widget imageQuality(BuildContext context) {
-    onChanged(String value) async {
-      await bind.mainSetUserDefaultOption(
-          key: kOptionImageQuality, value: value);
-      setState(() {});
-    }
-
-    final isOptFixed = isOptionFixed(kOptionImageQuality);
-    final groupValue = bind.mainGetUserDefaultOption(key: kOptionImageQuality);
-    return _Card(title: 'Default Image Quality', children: [
-      _Radio(context,
-          value: kRemoteImageQualityBest,
-          groupValue: groupValue,
-          label: 'Good image quality',
-          onChanged: isOptFixed ? null : onChanged),
-      _Radio(context,
-          value: kRemoteImageQualityBalanced,
-          groupValue: groupValue,
-          label: 'Balanced',
-          onChanged: isOptFixed ? null : onChanged),
-      _Radio(context,
-          value: kRemoteImageQualityLow,
-          groupValue: groupValue,
-          label: 'Optimize reaction time',
-          onChanged: isOptFixed ? null : onChanged),
-      _Radio(context,
-          value: kRemoteImageQualityCustom,
-          groupValue: groupValue,
-          label: 'Custom',
-          onChanged: isOptFixed ? null : onChanged),
-      Offstage(
-        offstage: groupValue != kRemoteImageQualityCustom,
-        child: customImageQualitySetting(),
-      )
+            value: option.key,
+            groupValue: value,
+            label: option.value,
+            inline: isDesktop,
+            onChanged: onChanged),
+    ];
+    return _Card(title: title, children: [
+      if (isDesktop) Wrap(spacing: 24, children: radios) else ...radios,
+      ...children,
     ]);
   }
 
@@ -2180,84 +1849,19 @@ class _DisplayState extends State<_Display> {
     ]);
   }
 
-  Widget keyboardMode() {
-    return _Card(title: 'Keyboard mode', children: [
-      ComboBox(
-        keys: [kKeyMapMode, kKeyTranslateMode, kKeyLegacyMode],
-        values: [
-          translate('Map mode'),
-          translate('Translate mode'),
-          translate('Legacy mode'),
-        ],
-        initialKey: bind.mainGetUserDefaultOption(key: kOptionKeyboardMode),
-        enabled: !isOptionFixed(kOptionKeyboardMode),
-        onChanged: (mode) async {
-          await bind.mainSetUserDefaultOption(
-              key: kOptionKeyboardMode, value: mode);
-          if (mounted) setState(() {});
-        },
-      ).marginOnly(left: _kContentHMargin),
-    ]);
-  }
-
-  Widget codec(BuildContext context) {
-    onChanged(String value) async {
-      await bind.mainSetUserDefaultOption(
-          key: kOptionCodecPreference, value: value);
-      setState(() {});
-    }
-
-    final groupValue =
-        bind.mainGetUserDefaultOption(key: kOptionCodecPreference);
-    var hwRadios = [];
-    final isOptFixed = isOptionFixed(kOptionCodecPreference);
+  Widget codec() {
+    final options = {'auto': 'Auto', 'vp8': 'VP8', 'vp9': 'VP9', 'av1': 'AV1'};
     try {
-      final Map codecsJson = jsonDecode(bind.mainSupportedHwdecodings());
-      final h264 = codecsJson['h264'] ?? false;
-      final h265 = codecsJson['h265'] ?? false;
-      if (h264) {
-        hwRadios.add(_Radio(context,
-            value: 'h264',
-            groupValue: groupValue,
-            label: 'H264',
-            onChanged: isOptFixed ? null : onChanged));
-      }
-      if (h265) {
-        hwRadios.add(_Radio(context,
-            value: 'h265',
-            groupValue: groupValue,
-            label: 'H265',
-            onChanged: isOptFixed ? null : onChanged));
-      }
+      final Map supported = jsonDecode(bind.mainSupportedHwdecodings());
+      if (supported['h264'] == true) options['h264'] = 'H264';
+      if (supported['h265'] == true) options['h265'] = 'H265';
     } catch (e) {
       debugPrint("failed to parse supported hwdecodings, err=$e");
     }
-    return _Card(title: 'Default Codec', children: [
-      _Radio(context,
-          value: 'auto',
-          groupValue: groupValue,
-          label: 'Auto',
-          onChanged: isOptFixed ? null : onChanged),
-      _Radio(context,
-          value: 'vp8',
-          groupValue: groupValue,
-          label: 'VP8',
-          onChanged: isOptFixed ? null : onChanged),
-      _Radio(context,
-          value: 'vp9',
-          groupValue: groupValue,
-          label: 'VP9',
-          onChanged: isOptFixed ? null : onChanged),
-      _Radio(context,
-          value: 'av1',
-          groupValue: groupValue,
-          label: 'AV1',
-          onChanged: isOptFixed ? null : onChanged),
-      ...hwRadios,
-    ]);
+    return defaultChoice('Default Codec', kOptionCodecPreference, options);
   }
 
-  Widget privacyModeImpl(BuildContext context) {
+  Widget privacyModeImpl() {
     final supportedPrivacyModeImpls = bind.mainSupportedPrivacyModeImpls();
     late final List<dynamic> privacyModeImpls;
     try {
@@ -2273,24 +1877,21 @@ class _DisplayState extends State<_Display> {
     final key = 'privacy-mode-impl-key';
     onChanged(String value) async {
       await bind.mainSetOption(key: key, value: value);
-      setState(() {});
+      if (mounted) setState(() {});
     }
 
     String groupValue = bind.mainGetOptionSync(key: key);
     if (groupValue.isEmpty) {
       groupValue = bind.mainDefaultPrivacyModeImpl();
     }
-    return _Card(
-      title: 'Privacy mode',
-      children: privacyModeImpls.map((impl) {
-        final d = impl as List<dynamic>;
-        return _Radio(context,
-            value: d[0] as String,
-            groupValue: groupValue,
-            label: d[1] as String,
-            onChanged: onChanged);
-      }).toList(),
-    );
+    return choice(
+        'Privacy mode',
+        {
+          for (final impl in privacyModeImpls)
+            impl[0] as String: impl[1] as String,
+        },
+        groupValue,
+        onChanged);
   }
 
   Widget otherRow(String label, String key) {
@@ -2301,9 +1902,16 @@ class _DisplayState extends State<_Display> {
         key,
         b ? 'Y' : (key == kOptionEnableFileCopyPaste ? 'N' : defaultOptionNo),
       );
-      setState(() {});
+      if (mounted) setState(() {});
     }
 
+    if (isDesktop) {
+      return CapyLinkSecurityOption(
+        label: label,
+        value: value,
+        onChanged: isOptFixed ? null : onChanged,
+      );
+    }
     return GestureDetector(
         child: Row(
           children: [
@@ -2336,6 +1944,19 @@ class _Account extends StatefulWidget {
 class _AccountState extends State<_Account> {
   @override
   Widget build(BuildContext context) {
+    if (isDesktop) {
+      return Obx(() {
+        final user = gFFI.userModel;
+        return CapyLinkAccount(
+          key: ValueKey(user.email.value),
+          email: user.email.value,
+          name: user.displayLabel,
+          avatar: user.isLogin ? _buildUserAvatar() : null,
+          onLogin: loginDialog,
+          onLogout: logOutConfirmDialog,
+        );
+      });
+    }
     final scrollController = ScrollController();
     return ListView(
       controller: scrollController,
@@ -2412,15 +2033,24 @@ class _AccountState extends State<_Account> {
     // Resolve relative avatar path at display time
     final avatar =
         bind.mainResolveAvatarUrl(avatar: gFFI.userModel.avatar.value);
+    final size = isDesktop ? 62.0 : 44.0;
+    final palette = CapyLinkMenu(context);
     return buildAvatarWidget(
       avatar: avatar,
-      size: 44,
+      size: size,
       fallback: CircleAvatar(
-        radius: 22,
-        backgroundColor: str2color(gFFI.userModel.email.value, 0xAF),
-        child: Text(gFFI.userModel.displayLabel.isEmpty
-            ? '?'
-            : gFFI.userModel.displayLabel.characters.first.toUpperCase()),
+        radius: size / 2,
+        backgroundColor: isDesktop
+            ? palette.highlight
+            : str2color(gFFI.userModel.email.value, 0xAF),
+        child: Text(
+            gFFI.userModel.displayLabel.isEmpty
+                ? '?'
+                : gFFI.userModel.displayLabel.characters.first.toUpperCase(),
+            style: isDesktop
+                ? Theme.of(context).textTheme.headlineMedium?.copyWith(
+                    color: palette.accent, fontWeight: FontWeight.w600)
+                : null),
       ),
     );
   }
@@ -2485,6 +2115,29 @@ class _Printer extends StatefulWidget {
 }
 
 class __PrinterState extends State<_Printer> {
+  final failedMsg = ''.obs;
+
+  @override
+  void initState() {
+    super.initState();
+    platformFFI.registerEventHandler(
+        'install-printer-res', 'install-printer-res', (evt) async {
+      if (!mounted) return;
+      if (evt['success'] == true) {
+        setState(() {});
+      } else {
+        failedMsg.value = evt['msg'] as String;
+      }
+    }, replace: true);
+  }
+
+  @override
+  void dispose() {
+    platformFFI.unregisterEventHandler(
+        'install-printer-res', 'install-printer-res');
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final scrollController = ScrollController();
@@ -2514,15 +2167,6 @@ class __PrinterState extends State<_Printer> {
     }
 
     Widget tipPrinterNotInstalled() {
-      final failedMsg = ''.obs;
-      platformFFI.registerEventHandler(
-          'install-printer-res', 'install-printer-res', (evt) async {
-        if (evt['success'] as bool) {
-          setState(() {});
-        } else {
-          failedMsg.value = evt['msg'] as String;
-        }
-      }, replace: true);
       return Column(children: [
         Obx(
           () => failedMsg.value.isNotEmpty
@@ -2578,13 +2222,23 @@ class __PrinterState extends State<_Printer> {
   }
 
   Widget incoming(BuildContext context) {
+    final printerOptions = PrinterOptions.load();
+    final names = printerOptions.printerNames;
+    final selected = printerOptions.action == kValuePrinterIncomingJobSelected;
+
     onRadioChanged(String value) async {
+      // Store the displayed printer before enabling the mode, or load() will
+      // revert to the default printer when no valid selection was saved.
+      if (value == kValuePrinterIncomingJobSelected &&
+          !names.contains(printerOptions.printerName)) {
+        await bind.mainSetLocalOption(
+            key: kKeyPrinterSelected, value: names.first);
+      }
       await bind.mainSetLocalOption(
           key: kKeyPrinterIncomingJobAction, value: value);
-      setState(() {});
+      if (mounted) setState(() {});
     }
 
-    PrinterOptions printerOptions = PrinterOptions.load();
     return _Card(title: 'Incoming Print Jobs', children: [
       _Radio(context,
           value: kValuePrinterIncomingJobDismiss,
@@ -2596,23 +2250,29 @@ class __PrinterState extends State<_Printer> {
           groupValue: printerOptions.action,
           label: 'use-the-default-printer-tip',
           onChanged: onRadioChanged),
-      _Radio(context,
-          value: kValuePrinterIncomingJobSelected,
-          groupValue: printerOptions.action,
-          label: 'use-the-selected-printer-tip',
-          onChanged: onRadioChanged),
-      if (printerOptions.printerNames.isNotEmpty)
-        ComboBox(
-          initialKey: printerOptions.printerName,
-          keys: printerOptions.printerNames,
-          values: printerOptions.printerNames,
-          enabled: printerOptions.action == kValuePrinterIncomingJobSelected,
-          onChanged: (value) async {
-            await bind.mainSetLocalOption(
-                key: kKeyPrinterSelected, value: value);
-            setState(() {});
-          },
-        ).marginOnly(left: 10),
+      Row(children: [
+        Expanded(
+          child: _Radio(context,
+              value: kValuePrinterIncomingJobSelected,
+              groupValue: printerOptions.action,
+              label: 'use-the-selected-printer-tip',
+              onChanged: names.isEmpty ? null : onRadioChanged),
+        ),
+        if (names.isNotEmpty)
+          Expanded(
+            child: CapyLinkSettingsSelect(
+              options: {for (final name in names) name: name},
+              value: printerOptions.printerName,
+              onChanged: selected
+                  ? (value) async {
+                      await bind.mainSetLocalOption(
+                          key: kKeyPrinterSelected, value: value);
+                      if (mounted) setState(() {});
+                    }
+                  : null,
+            ),
+          ),
+      ]),
       _OptionCheckBox(
         context,
         'auto-print-tip',
@@ -2636,93 +2296,76 @@ class _AboutState extends State<_About> {
   Widget build(BuildContext context) {
     return futureBuilder(future: () async {
       final license = await bind.mainGetLicense();
-      final version = await bind.mainGetVersion();
-      final buildDate = await bind.mainGetBuildDate();
-      final fingerprint = await bind.mainGetFingerprint();
-      final myId = await bind.mainGetMyId();
       return {
         'license': license,
-        'version': version,
-        'buildDate': buildDate,
-        'fingerprint': fingerprint,
-        'myId': myId
+        'details': {
+          'Version': await bind.mainGetVersion(),
+          'Build Date': await bind.mainGetBuildDate(),
+          if (!isWeb) 'Fingerprint': await bind.mainGetFingerprint(),
+          'ID': await bind.mainGetMyId(),
+        },
       };
     }(), hasData: (data) {
-      final license = data['license'].toString();
-      final version = data['version'].toString();
-      final buildDate = data['buildDate'].toString();
-      final fingerprint = data['fingerprint'].toString();
-      final myId = data['myId'].toString();
-      const linkStyle = TextStyle(decoration: TextDecoration.underline);
-      final scrollController = ScrollController();
+      final details = data['details'] as Map<String, String>;
+      final notice =
+          'Copyright © ${DateTime.now().year} Purslane Tech Pte. Ltd.\n${data['license']}'
+              .trimRight();
+      final accent = CapyLinkMenu(context).accent;
+      final links = [
+        for (final link in const {
+          'Privacy Statement': 'https://rustdesk.com/privacy.html',
+          'Website': 'https://rustdesk.com',
+        }.entries)
+          InkWell(
+            onTap: () => launchUrlString(link.value),
+            child: Padding(
+              padding: EdgeInsets.symmetric(vertical: isDesktop ? 10 : 4),
+              child: isDesktop
+                  ? Row(mainAxisSize: MainAxisSize.min, children: [
+                      Flexible(
+                          child: Text(translate(link.key),
+                              style: TextStyle(color: accent))),
+                      const SizedBox(width: 4),
+                      Icon(Icons.open_in_new_rounded, size: 15, color: accent),
+                    ])
+                  : Text(translate(link.key),
+                      style: const TextStyle(
+                          decoration: TextDecoration.underline)),
+            ),
+          ),
+      ];
       return SingleChildScrollView(
-        controller: scrollController,
-        child: _Card(title: translate('About capylink'), children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const SizedBox(
-                height: 8.0,
-              ),
-              SelectionArea(
-                  child: Text('${translate('Version')}: $version')
-                      .marginSymmetric(vertical: 4.0)),
-              SelectionArea(
-                  child: Text('${translate('Build Date')}: $buildDate')
-                      .marginSymmetric(vertical: 4.0)),
-              if (!isWeb)
-                SelectionArea(
-                    child: Text('${translate('Fingerprint')}: $fingerprint')
-                        .marginSymmetric(vertical: 4.0)),
-              SelectionArea(
-                  child: Text('${translate('ID')}: $myId')
-                      .marginSymmetric(vertical: 4.0)),
-              InkWell(
-                  onTap: () {
-                    launchUrlString('https://rustdesk.com/privacy.html');
-                  },
-                  child: Text(
-                    translate('Privacy Statement'),
-                    style: linkStyle,
-                  ).marginSymmetric(vertical: 4.0)),
-              InkWell(
-                  onTap: () {
-                    launchUrlString('https://rustdesk.com');
-                  },
-                  child: Text(
-                    translate('Website'),
-                    style: linkStyle,
-                  ).marginSymmetric(vertical: 4.0)),
-              Container(
-                decoration: const BoxDecoration(color: Color(0xFF2c8cff)),
-                padding:
-                    const EdgeInsets.symmetric(vertical: 24, horizontal: 8),
-                child: SelectionArea(
-                    child: Row(
-                  children: [
-                    Expanded(
+        controller: ScrollController(),
+        child: isDesktop
+            ? CapyLinkAbout(details: details, links: links, notice: notice)
+            : _Card(title: 'About capylink', children: [
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const SizedBox(height: 8),
+                  for (final entry in details.entries)
+                    SelectionArea(
+                        child: Text('${translate(entry.key)}: ${entry.value}')
+                            .marginSymmetric(vertical: 4)),
+                  ...links,
+                  Container(
+                    width: double.infinity,
+                    color: const Color(0xFF2c8cff),
+                    padding:
+                        const EdgeInsets.symmetric(vertical: 24, horizontal: 8),
+                    child: SelectionArea(
                       child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Copyright © ${DateTime.now().toString().substring(0, 4)} Purslane Tech Pte. Ltd.\n$license',
-                            style: const TextStyle(color: Colors.white),
-                          ),
-                          Text(
-                            translate('Slogan_tip'),
-                            style: TextStyle(
-                                fontWeight: FontWeight.w800,
-                                color: Colors.white),
-                          )
-                        ],
-                      ),
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(notice,
+                                style: const TextStyle(color: Colors.white)),
+                            Text(translate('Slogan_tip'),
+                                style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w800)),
+                          ]),
                     ),
-                  ],
-                )),
-              ).marginSymmetric(vertical: 4.0)
-            ],
-          ).marginOnly(left: _kContentHMargin)
-        ]),
+                  ).marginSymmetric(vertical: 4),
+                ]).marginOnly(left: _kContentHMargin)
+              ]),
       );
     });
   }
@@ -2737,6 +2380,13 @@ Widget _Card(
     {required String title,
     required List<Widget> children,
     List<Widget>? title_suffix}) {
+  if (isDesktop) {
+    return CapyLinkSettingsSection(
+      title: title == 'Network' ? '' : translate(title),
+      suffix: title_suffix,
+      children: children,
+    );
+  }
   return Row(
     children: [
       Flexible(
@@ -2784,6 +2434,7 @@ Widget _OptionCheckBox(
   Future<void> Function(String, bool)? optSetter,
   // Optional widget rendered between the label and the trailing space.
   Widget? trailing,
+  IconData? switchIcon,
 }) {
   getOpt() => optGetter != null
       ? optGetter()
@@ -2813,6 +2464,16 @@ Widget _OptionCheckBox(
   if (fakeValue != null) {
     ref.value = fakeValue;
     enabled = false;
+  }
+
+  if (isDesktop) {
+    return Obx(() => CapyLinkSecurityOption(
+          label: label,
+          icon: switchIcon,
+          trailing: trailing,
+          value: ref.value,
+          onChanged: enabled && !isOptFixed ? onChanged : null,
+        ));
   }
 
   return GestureDetector(
@@ -2861,6 +2522,7 @@ Widget _Radio<T>(BuildContext context,
     required T groupValue,
     required String label,
     required Function(T value)? onChanged,
+    bool inline = false,
     bool autoNewLine = true}) {
   final onChange2 = onChanged != null
       ? (T? value) {
@@ -2871,9 +2533,11 @@ Widget _Radio<T>(BuildContext context,
       : null;
   return GestureDetector(
     child: Row(
+      mainAxisSize: inline ? MainAxisSize.min : MainAxisSize.max,
       children: [
         Radio<T>(value: value, groupValue: groupValue, onChanged: onChange2),
-        Expanded(
+        Flexible(
+          fit: inline ? FlexFit.loose : FlexFit.tight,
           child: Text(translate(label),
                   overflow: autoNewLine ? null : TextOverflow.ellipsis,
                   style: TextStyle(
@@ -2882,7 +2546,7 @@ Widget _Radio<T>(BuildContext context,
               .marginOnly(left: 5),
         ),
       ],
-    ).marginOnly(left: _kRadioLeftMargin),
+    ).marginOnly(left: inline ? 0 : _kRadioLeftMargin),
     onTap: () => onChange2?.call(value),
   );
 }
@@ -3076,22 +2740,8 @@ Widget _Button(String label, Function() onPressed,
     child = Tooltip(message: translate(tip), child: button);
   }
   return Row(children: [
-    child,
+    isDesktop ? Flexible(child: child) : child,
   ]).marginOnly(left: _kContentHMargin);
-}
-
-// ignore: non_constant_identifier_names
-Widget _SubButton(String label, Function() onPressed, [bool enabled = true]) {
-  return Row(
-    children: [
-      ElevatedButton(
-        onPressed: enabled ? onPressed : null,
-        child: Text(
-          translate(label),
-        ).marginSymmetric(horizontal: 15),
-      ),
-    ],
-  ).marginOnly(left: _kContentHSubMargin);
 }
 
 // ignore: non_constant_identifier_names
@@ -3099,9 +2749,11 @@ Widget _SubLabeledWidget(BuildContext context, String label, Widget child,
     {bool enabled = true}) {
   return Row(
     children: [
-      Text(
-        '${translate(label)}: ',
-        style: TextStyle(color: disabledTextColor(context, enabled)),
+      Flexible(
+        child: Text(
+          '${translate(label)}: ',
+          style: TextStyle(color: disabledTextColor(context, enabled)),
+        ),
       ),
       SizedBox(
         width: 10,
@@ -3116,43 +2768,28 @@ Widget _lock(
   String label,
   Function() onUnlock,
 ) {
-  return Offstage(
-      offstage: !locked,
-      child: Row(
-        children: [
-          Flexible(
-            child: SizedBox(
-              width: _kCardFixedWidth,
-              child: Card(
-                child: ElevatedButton(
-                  child: SizedBox(
-                      height: 25,
-                      child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            const Icon(
-                              Icons.security_sharp,
-                              size: 20,
-                            ),
-                            Text(translate(label)).marginOnly(left: 5),
-                          ]).marginSymmetric(vertical: 2)),
-                  onPressed: () async {
-                    final unlockPin = bind.mainGetUnlockPin();
-                    if (unlockPin.isEmpty || isUnlockPinDisabled()) {
-                      bool checked = await callMainCheckSuperUserPermission();
-                      if (checked) {
-                        onUnlock();
-                      }
-                    } else {
-                      checkUnlockPinDialog(unlockPin, onUnlock);
-                    }
-                  },
-                ).marginSymmetric(horizontal: 2, vertical: 4),
-              ).marginOnly(left: _kCardLeftMargin),
-            ).marginOnly(top: 10),
-          ),
-        ],
-      ));
+  if (!locked) return const SizedBox.shrink();
+  return Padding(
+    padding: const EdgeInsets.only(top: 18),
+    child: SizedBox(
+      width: double.infinity,
+      child: ElevatedButton.icon(
+        icon: const Icon(Icons.lock_open_outlined, size: 19),
+        label: Text(translate(label), textAlign: TextAlign.center),
+        onPressed: () async {
+          final unlockPin = bind.mainGetUnlockPin();
+          if (unlockPin.isEmpty || isUnlockPinDisabled()) {
+            bool checked = await callMainCheckSuperUserPermission();
+            if (checked) {
+              onUnlock();
+            }
+          } else {
+            checkUnlockPinDialog(unlockPin, onUnlock);
+          }
+        },
+      ),
+    ),
+  );
 }
 
 _LabeledTextField(
@@ -3263,32 +2900,32 @@ class _CountDownButtonState extends State<_CountDownButton> {
   }
 }
 
-// Tappable row that pushes the shortcut configuration page.
+// Desktop opens the shortcut editor in the settings pane.
 class _ShortcutsConfigureRow extends StatelessWidget {
-  // ignore: unused_element
-  const _ShortcutsConfigureRow({Key? key}) : super(key: key);
+  final VoidCallback? onTap;
+  const _ShortcutsConfigureRow({this.onTap});
 
   @override
   Widget build(BuildContext context) {
     return InkWell(
-      onTap: () {
-        Navigator.of(context).push(MaterialPageRoute(
-          builder: (_) => const DesktopKeyboardShortcutsPage(),
-        ));
-      },
+      onTap: onTap ??
+          () {
+            Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => const DesktopKeyboardShortcutsPage(),
+            ));
+          },
       child: Row(
         children: [
           Expanded(
             child: Text(translate('Configure shortcuts...')),
           ),
-          Icon(Icons.arrow_forward_ios,
-                  size: 16, color: disabledTextColor(context, true))
-              .marginOnly(right: 4),
+          Icon(Icons.chevron_right_rounded,
+              size: 20, color: Theme.of(context).hintColor),
         ],
       ).marginOnly(
-        left: _kCheckBoxLeftMargin,
-        top: 6,
-        bottom: 6,
+        left: isDesktop ? 0 : _kCheckBoxLeftMargin,
+        top: 9,
+        bottom: 9,
       ),
     );
   }
@@ -3299,174 +2936,114 @@ class _ShortcutsConfigureRow extends StatelessWidget {
 //#region dialogs
 
 void changeSocks5Proxy() async {
-  var socks = await bind.mainGetSocks();
+  final socks = await bind.mainGetSocks();
+  final proxyController =
+      TextEditingController(text: socks.length == 3 ? socks[0] : '');
+  final userController =
+      TextEditingController(text: socks.length == 3 ? socks[1] : '');
+  final pwdController =
+      TextEditingController(text: socks.length == 3 ? socks[2] : '');
+  // This option is only used by custom clients to lock the proxy settings.
+  final fixed = isOptionFixed('proxy-url');
+  var obscure = true;
+  var busy = false;
+  var open = true;
+  String? error;
 
-  String proxy = '';
-  String proxyMsg = '';
-  String username = '';
-  String password = '';
-  if (socks.length == 3) {
-    proxy = socks[0];
-    username = socks[1];
-    password = socks[2];
-  }
-  var proxyController = TextEditingController(text: proxy);
-  var userController = TextEditingController(text: username);
-  var pwdController = TextEditingController(text: password);
-  RxBool obscure = true.obs;
-
-  // proxy settings
-  // The following option is a not real key, it is just used for custom client advanced settings.
-  const String optionProxyUrl = "proxy-url";
-  final isOptFixed = isOptionFixed(optionProxyUrl);
-
-  var isInProgress = false;
-  gFFI.dialogManager.show((setState, close, context) {
-    submit() async {
+  await gFFI.dialogManager.show((setState, close, context) {
+    Future<void> submit() async {
+      if (fixed || busy) return;
+      final proxy = proxyController.text.trim();
+      final username = userController.text.trim();
+      final password = pwdController.text.trim();
       setState(() {
-        proxyMsg = '';
-        isInProgress = true;
+        error = null;
+        busy = true;
       });
-      cancel() {
-        setState(() {
-          isInProgress = false;
-        });
-      }
-
-      proxy = proxyController.text.trim();
-      username = userController.text.trim();
-      password = pwdController.text.trim();
-
-      if (proxy.isNotEmpty) {
-        String domainPort = proxy;
-        if (domainPort.contains('://')) {
-          domainPort = domainPort.split('://')[1];
+      try {
+        if (proxy.isNotEmpty) {
+          final domainPort =
+              proxy.contains('://') ? proxy.split('://')[1] : proxy;
+          final message = await bind.mainTestIfValidServer(
+              server: domainPort, testWithProxy: false);
+          if (!open) return;
+          if (message.isNotEmpty) {
+            error = translate(message);
+            return;
+          }
         }
-        proxyMsg = translate(await bind.mainTestIfValidServer(
-            server: domainPort, testWithProxy: false));
-        if (proxyMsg.isEmpty) {
-          // ignore
-        } else {
-          cancel();
-          return;
-        }
+        await bind.mainSetSocks(
+            proxy: proxy, username: username, password: password);
+        if (open) close();
+      } catch (_) {
+        error = translate('Failed');
+      } finally {
+        if (open && error != null) setState(() => busy = false);
       }
-      await bind.mainSetSocks(
-          proxy: proxy, username: username, password: password);
-      close();
     }
 
+    final enabled = !fixed && !busy;
     return CustomAlertDialog(
       title: Text(translate('Socks5/Http(s) Proxy')),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(minWidth: 500),
+      content: SizedBox(
+        width: isDesktop ? 400 : 500,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                if (!isMobile)
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(minWidth: 140),
-                    child: Align(
-                        alignment: Alignment.centerRight,
-                        child: Row(
-                          children: [
-                            Text(
-                              translate('Server'),
-                            ).marginOnly(right: 4),
-                            Tooltip(
-                              waitDuration: Duration(milliseconds: 0),
-                              message: translate("default_proxy_tip"),
-                              child: Icon(
-                                Icons.help_outline_outlined,
-                                size: 16,
-                                color: Theme.of(context)
-                                    .textTheme
-                                    .titleLarge
-                                    ?.color
-                                    ?.withOpacity(0.5),
-                              ),
-                            ),
-                          ],
-                        )).marginOnly(right: 10),
-                  ),
-                Expanded(
-                  child: TextField(
-                    decoration: InputDecoration(
-                      errorText: proxyMsg.isNotEmpty ? proxyMsg : null,
-                      labelText: isMobile ? translate('Server') : null,
-                      helperText:
-                          isMobile ? translate("default_proxy_tip") : null,
-                      helperMaxLines: isMobile ? 3 : null,
-                    ),
-                    controller: proxyController,
-                    autofocus: true,
-                    enabled: !isOptFixed,
-                  ).workaroundFreezeLinuxMint(),
+            if (isDesktop) capyLinkFieldLabel(context, translate('Server')),
+            TextField(
+              controller: proxyController,
+              autofocus: true,
+              enabled: enabled,
+              onChanged: (_) {
+                if (error != null) setState(() => error = null);
+              },
+              decoration: InputDecoration(
+                labelText: isDesktop ? null : translate('Server'),
+                errorText: error,
+                helperText: translate('default_proxy_tip'),
+                helperMaxLines: 3,
+              ),
+            ).workaroundFreezeLinuxMint(),
+            SizedBox(height: isDesktop ? 14 : 8),
+            if (isDesktop) capyLinkFieldLabel(context, translate('Username')),
+            TextField(
+              controller: userController,
+              enabled: enabled,
+              decoration: InputDecoration(
+                labelText: isDesktop ? null : translate('Username'),
+              ),
+            ).workaroundFreezeLinuxMint(),
+            SizedBox(height: isDesktop ? 14 : 8),
+            if (isDesktop) capyLinkFieldLabel(context, translate('Password')),
+            TextField(
+              controller: pwdController,
+              enabled: enabled,
+              obscureText: obscure,
+              maxLength: bind.mainMaxEncryptLen(),
+              decoration: InputDecoration(
+                labelText: isDesktop ? null : translate('Password'),
+                suffixIcon: IconButton(
+                  onPressed:
+                      enabled ? () => setState(() => obscure = !obscure) : null,
+                  icon: Icon(obscure ? Icons.visibility_off : Icons.visibility),
                 ),
-              ],
-            ).marginOnly(bottom: 8),
-            Row(
-              children: [
-                if (!isMobile)
-                  ConstrainedBox(
-                      constraints: const BoxConstraints(minWidth: 140),
-                      child: Text(
-                        '${translate("Username")}:',
-                        textAlign: TextAlign.right,
-                      ).marginOnly(right: 10)),
-                Expanded(
-                  child: TextField(
-                    controller: userController,
-                    decoration: InputDecoration(
-                      labelText: isMobile ? translate('Username') : null,
-                    ),
-                    enabled: !isOptFixed,
-                  ).workaroundFreezeLinuxMint(),
-                ),
-              ],
-            ).marginOnly(bottom: 8),
-            Row(
-              children: [
-                if (!isMobile)
-                  ConstrainedBox(
-                      constraints: const BoxConstraints(minWidth: 140),
-                      child: Text(
-                        '${translate("Password")}:',
-                        textAlign: TextAlign.right,
-                      ).marginOnly(right: 10)),
-                Expanded(
-                  child: Obx(() => TextField(
-                        obscureText: obscure.value,
-                        decoration: InputDecoration(
-                            labelText: isMobile ? translate('Password') : null,
-                            suffixIcon: IconButton(
-                                onPressed: () => obscure.value = !obscure.value,
-                                icon: Icon(obscure.value
-                                    ? Icons.visibility_off
-                                    : Icons.visibility))),
-                        controller: pwdController,
-                        enabled: !isOptFixed,
-                        maxLength: bind.mainMaxEncryptLen(),
-                      ).workaroundFreezeLinuxMint()),
-                ),
-              ],
-            ),
-            // NOT use Offstage to wrap LinearProgressIndicator
-            if (isInProgress)
-              const LinearProgressIndicator().marginOnly(top: 8),
+              ),
+            ).workaroundFreezeLinuxMint(),
+            if (busy) const LinearProgressIndicator().marginOnly(top: 8),
           ],
         ),
       ),
       actions: [
-        dialogButton('Cancel', onPressed: close, isOutline: true),
-        if (!isOptFixed) dialogButton('OK', onPressed: submit),
+        dialogButton(fixed ? 'Close' : 'Cancel',
+            onPressed: close, isOutline: true),
+        if (!fixed) dialogButton('OK', onPressed: enabled ? submit : null),
       ],
-      onSubmit: submit,
+      onSubmit: enabled ? submit : null,
       onCancel: close,
     );
   });
+  open = false;
 }
 
 //#endregion

@@ -1,7 +1,5 @@
 [Desktop Entry]
-Name=capylink
-Name[zh_CN]=卡皮远控
-Name[zh_TW]=卡皮远控
+Name=卡皮远控
 GenericName=Remote Desktop
 Comment=Remote Desktop
 Exec=capylink %u

@@ -158,11 +158,6 @@ mod tests {
                     lc.conn_type = conn_type;
                     lc.config.password = vec![1; 32];
                     lc.password = vec![2; 32];
-                    lc.shared_password = Some(client::SharedPassword {
-                        password: "shared password".into(),
-                        binding: "account-binding".into(),
-                        scope: None,
-                    });
                     let token = lc.get_conn_token(false);
                     if skip {
                         assert!(lc.set_login_method("request-approval"));
@@ -253,7 +248,6 @@ mod tests {
                 ConnType::DEFAULT_CONN,
                 None,
                 false,
-                None,
                 None,
                 None,
                 "",

@@ -80,9 +80,11 @@ pub async fn listen(
     lc: Arc<RwLock<LoginConfigHandler>>,
     remote_host: String,
     remote_port: i32,
+    on_listening: impl FnOnce(),
 ) -> ResultType<()> {
     let listener = tcp::new_listener(format!("127.0.0.1:{}", port), true).await?;
     let addr = listener.local_addr()?;
+    on_listening();
     log::info!("listening on port {:?}", addr);
     let is_rdp = port == 0;
     if is_rdp {

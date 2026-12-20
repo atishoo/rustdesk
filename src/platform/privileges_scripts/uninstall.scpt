@@ -3,4 +3,4 @@ set sh2 to "/bin/rm /Library/LaunchDaemons/com.carriez.capylink_service.plist;"
 set sh3 to "/bin/rm /Library/LaunchAgents/com.carriez.capylink_server.plist;"
 
 set sh to sh1 & sh2 & sh3
-do shell script sh with prompt "capylink wants to unload daemon" with administrator privileges
+do shell script sh with prompt "__APP_DISPLAY_NAME__ 需要卸载后台服务。" with administrator privileges

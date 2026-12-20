@@ -12,6 +12,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_hbb/common/widgets/peers_view.dart';
 import 'package:flutter_hbb/consts.dart';
+import 'package:flutter_hbb/desktop/capylink_ui/session_dialog.dart';
+import 'package:flutter_hbb/desktop/capylink_ui/settings.dart';
 import 'package:flutter_hbb/models/ab_model.dart';
 import 'package:flutter_hbb/models/chat_model.dart';
 import 'package:flutter_hbb/models/cm_file_model.dart';
@@ -105,6 +107,7 @@ class CachedPeerData {
 }
 
 class FfiModel with ChangeNotifier {
+  void Function(int port, String state, String detail)? onPortForwardStatus;
   CachedPeerData cachedPeerData = CachedPeerData();
   PeerInfo _pi = PeerInfo();
   int? lastUserDisplay;
@@ -333,8 +336,15 @@ class FfiModel with ChangeNotifier {
       var name = evt['name'];
       if (name == 'msgbox') {
         handleMsgBox(evt, sessionId, peerId);
+      } else if (name == 'port_forward_status') {
+        onPortForwardStatus?.call(
+            int.parse(evt['port']), evt['state'], evt['detail']);
       } else if (name == 'close_connection') {
-        closeConnection(id: peerId);
+        final type = parent.target?.connType;
+        closeConnection(
+            id: type == ConnType.portForward || type == ConnType.rdp
+                ? portForwardTabKey(peerId, type == ConnType.rdp)
+                : peerId);
       } else if (name == 'toast') {
         handleToast(evt, sessionId, peerId);
       } else if (name == 'set_multiple_windows_session') {
@@ -538,19 +548,32 @@ class FfiModel with ChangeNotifier {
         close();
       }
 
-      final List<Widget> buttons = [
-        dialogButton('${translate('Save as')}...', onPressed: saveAs),
-        dialogButton('Copy to clipboard', onPressed: copyToClipboard),
-        dialogButton('Cancel', onPressed: cancel),
-      ];
       dialogManager.dismissAll();
       dialogManager.show(
-        (setState, close, context) => CustomAlertDialog(
-          title: null,
-          content: SelectionArea(
-              child: msgboxContent(msgBoxType, msgBoxTitle, msgBoxText)),
-          actions: buttons,
-        ),
+        (setState, close, context) => isDesktop
+            ? CapyLinkSessionDialog(
+                manager: dialogManager,
+                title: translate(msgBoxTitle),
+                icon: Icons.crop_free_rounded,
+                children: [createDialogContent(translate(msgBoxText))],
+                actions: [
+                  dialogButton('Cancel', onPressed: cancel, isOutline: true),
+                  dialogButton('${translate('Save as')}...',
+                      onPressed: saveAs, isOutline: true),
+                  dialogButton('Copy to clipboard', onPressed: copyToClipboard),
+                ],
+                onCancel: cancel,
+              )
+            : CustomAlertDialog(
+                title: null,
+                content: SelectionArea(
+                    child: msgboxContent(msgBoxType, msgBoxTitle, msgBoxText)),
+                actions: [
+                  dialogButton('${translate('Save as')}...', onPressed: saveAs),
+                  dialogButton('Copy to clipboard', onPressed: copyToClipboard),
+                  dialogButton('Cancel', onPressed: cancel),
+                ],
+              ),
         tag: '$msgBoxType-$msgBoxTitle-$msgBoxTitle',
       );
     }
@@ -573,7 +596,11 @@ class FfiModel with ChangeNotifier {
                   : printerOptions.action)
               .obs;
 
-      onRatioChanged(String? value) {
+      onRadioChanged(String? value) {
+        if (value == kValuePrinterIncomingJobSelected &&
+            !printerNames.contains(selectedPrinterName.value)) {
+          selectedPrinterName.value = printerNames.first;
+        }
         defaultOrSelectedGroupValue.value =
             value ?? kValuePrinterIncomingJobDefault;
       }
@@ -605,122 +632,62 @@ class FfiModel with ChangeNotifier {
         close();
       }
 
-      final printerItemHeight = 30.0;
-      final selectionAreaHeight =
-          printerItemHeight * min(8.0, max(printerNames.length, 3.0));
-      final content = Column(
+      return CapyLinkSessionDialog(
+        manager: dialogManager,
+        title: translate('Incoming Print Job'),
+        icon: Icons.print_outlined,
         children: [
           Text(translate('print-incoming-job-confirm-tip')),
-          Row(
-            children: [
-              Obx(() => Radio<String>(
-                  value: kValuePrinterIncomingJobDefault,
-                  groupValue: defaultOrSelectedGroupValue.value,
-                  onChanged: onRatioChanged)),
-              GestureDetector(
-                  child: Text(translate('use-the-default-printer-tip')),
-                  onTap: () => onRatioChanged(kValuePrinterIncomingJobDefault)),
-            ],
-          ),
-          Column(
-            children: [
-              Row(children: [
-                Obx(() => Radio<String>(
-                    value: kValuePrinterIncomingJobSelected,
-                    groupValue: defaultOrSelectedGroupValue.value,
-                    onChanged: onRatioChanged)),
-                GestureDetector(
-                    child: Text(translate('use-the-selected-printer-tip')),
-                    onTap: () =>
-                        onRatioChanged(kValuePrinterIncomingJobSelected)),
-              ]),
-              SizedBox(
-                height: selectionAreaHeight,
-                width: 500,
-                child: ListView.builder(
-                    itemBuilder: (context, index) {
-                      return Obx(() => GestureDetector(
-                            child: Container(
-                              decoration: BoxDecoration(
-                                color: selectedPrinterName.value ==
-                                        printerNames[index]
-                                    ? (defaultOrSelectedGroupValue.value ==
-                                            kValuePrinterIncomingJobSelected
-                                        ? MyTheme.button
-                                        : MyTheme.button.withOpacity(0.5))
-                                    : Theme.of(context).cardColor,
-                                borderRadius: BorderRadius.all(
-                                  Radius.circular(5.0),
-                                ),
-                              ),
-                              key: ValueKey(printerNames[index]),
-                              height: printerItemHeight,
-                              child: Align(
-                                alignment: Alignment.centerLeft,
-                                child: Padding(
-                                  padding: const EdgeInsets.only(left: 10.0),
-                                  child: Text(
-                                    printerNames[index],
-                                    style: TextStyle(fontSize: 14),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            onTap: defaultOrSelectedGroupValue.value ==
-                                    kValuePrinterIncomingJobSelected
-                                ? () {
-                                    selectedPrinterName.value =
-                                        printerNames[index];
-                                  }
-                                : null,
-                          ));
-                    },
-                    itemCount: printerNames.length),
-              ),
-            ],
-          ),
-          Row(
-            children: [
-              Obx(() => Checkbox(
-                  value: saveSettings.value,
-                  onChanged: (value) {
-                    if (value != null) {
-                      saveSettings.value = value;
-                      mainSetLocalBoolOption(kKeyPrinterSave, value);
-                    }
-                  })),
-              GestureDetector(
-                  child: Text(translate('save-settings-tip')),
-                  onTap: () {
-                    saveSettings.value = !saveSettings.value;
-                    mainSetLocalBoolOption(kKeyPrinterSave, saveSettings.value);
-                  }),
-            ],
-          ),
-          Row(
-            children: [
-              Obx(() => Checkbox(
-                  value: dontShowAgain.value,
-                  onChanged: (value) {
-                    if (value != null) {
-                      dontShowAgain.value = value;
-                    }
-                  })),
-              GestureDetector(
-                  child: Text(translate('dont-show-again-tip')),
-                  onTap: () {
-                    dontShowAgain.value = !dontShowAgain.value;
-                  }),
-            ],
-          ),
+          const SizedBox(height: 8),
+          Obx(() => capyLinkSessionChoice(
+                context,
+                label: 'use-the-default-printer-tip',
+                value: kValuePrinterIncomingJobDefault,
+                groupValue: defaultOrSelectedGroupValue.value,
+                onChanged: onRadioChanged,
+              )),
+          Obx(() => capyLinkSessionChoice(
+                context,
+                label: 'use-the-selected-printer-tip',
+                value: kValuePrinterIncomingJobSelected,
+                groupValue: defaultOrSelectedGroupValue.value,
+                onChanged: printerNames.isEmpty ? null : onRadioChanged,
+              )),
+          if (printerNames.isNotEmpty)
+            SizedBox(
+                height: 38,
+                child: Obx(() => CapyLinkSettingsSelect(
+                      options: {
+                        if (!printerNames.contains(selectedPrinterName.value))
+                          '': translate('Select'),
+                        for (final name in printerNames) name: name,
+                      },
+                      value: selectedPrinterName.value,
+                      onChanged: defaultOrSelectedGroupValue.value ==
+                              kValuePrinterIncomingJobSelected
+                          ? (name) => selectedPrinterName.value = name
+                          : null,
+                    ))),
+          const SizedBox(height: 12),
+          Obx(() => CapyLinkSecurityOption(
+                label: 'save-settings-tip',
+                icon: Icons.save_outlined,
+                value: saveSettings.value,
+                onChanged: (value) {
+                  saveSettings.value = value;
+                  mainSetLocalBoolOption(kKeyPrinterSave, value);
+                },
+              )),
+          Obx(() => CapyLinkSecurityOption(
+                label: 'dont-show-again-tip',
+                icon: Icons.notifications_off_outlined,
+                value: dontShowAgain.value,
+                onChanged: (value) => dontShowAgain.value = value,
+              )),
         ],
-      );
-      return CustomAlertDialog(
-        title: Text(translate('Incoming Print Job')),
-        content: content,
         actions: [
+          dialogButton('Cancel', onPressed: onCancel, isOutline: true),
           dialogButton('OK', onPressed: onSubmit),
-          dialogButton('Cancel', onPressed: onCancel),
         ],
         onSubmit: onSubmit,
         onCancel: onCancel,
@@ -923,7 +890,8 @@ class FfiModel with ChangeNotifier {
     if (type == 're-input-password') {
       wrongPasswordDialog(sessionId, dialogManager, type, title, text);
     } else if (type == 'input-2fa') {
-      enter2FaDialog(sessionId, dialogManager);
+      enter2FaDialog(sessionId, dialogManager,
+          wrongCode: title == 'Wrong 2FA Code');
     } else if (type == 'input-password') {
       enterPasswordDialog(sessionId, dialogManager);
     } else if (type == 'terminal-admin-login' ||
@@ -1162,26 +1130,38 @@ class FfiModel with ChangeNotifier {
         close();
       }
 
-      final style =
-          ElevatedButton.styleFrom(backgroundColor: Colors.green[700]);
-
+      final style = isDesktop
+          ? null
+          : ElevatedButton.styleFrom(backgroundColor: Colors.green[700]);
+      final actions = [
+        dialogButton('Close', onPressed: onClose, isOutline: true),
+        if (type == 'relay-hint')
+          dialogButton('Connect via relay',
+              onPressed: () => reconnect(dialogManager, sessionId, true),
+              buttonStyle: style,
+              isOutline: true),
+        dialogButton('Retry',
+            isOutline: isDesktop && type == 'relay-hint2',
+            onPressed: () => reconnect(dialogManager, sessionId, false)),
+        if (type == 'relay-hint2')
+          dialogButton('Connect via relay',
+              onPressed: () => reconnect(dialogManager, sessionId, true),
+              buttonStyle: style),
+      ];
+      if (isDesktop) {
+        return CapyLinkSessionDialog(
+          manager: dialogManager,
+          title: translate(title),
+          icon: Icons.alt_route_rounded,
+          error: true,
+          children: [createDialogContent(text2)],
+          actions: actions,
+          onCancel: onClose,
+        );
+      }
       return CustomAlertDialog(
-        title: null,
         content: msgboxContent(type, title, text2),
-        actions: [
-          dialogButton('Close', onPressed: onClose, isOutline: true),
-          if (type == 'relay-hint')
-            dialogButton('Connect via relay',
-                onPressed: () => reconnect(dialogManager, sessionId, true),
-                buttonStyle: style,
-                isOutline: true),
-          dialogButton('Retry',
-              onPressed: () => reconnect(dialogManager, sessionId, false)),
-          if (type == 'relay-hint2')
-            dialogButton('Connect via relay',
-                onPressed: () => reconnect(dialogManager, sessionId, true),
-                buttonStyle: style),
-        ],
+        actions: actions,
         onCancel: onClose,
       );
     });
@@ -1197,13 +1177,23 @@ class FfiModel with ChangeNotifier {
     // A second show under the same tag would orphan the first overlay: no dismiss can reach it.
     clearWaitingForImage(dialogManager, sessionId);
     dialogManager.show(
-      (setState, close, context) => CustomAlertDialog(
-          title: null,
-          content: SelectionArea(child: msgboxContent(type, title, text)),
-          actions: [
-            dialogButton("Cancel", onPressed: onClose, isOutline: true)
-          ],
-          onCancel: onClose),
+      (setState, close, context) => isDesktop
+          ? CapyLinkSessionDialog(
+              manager: dialogManager,
+              title: translate(text),
+              icon: Icons.monitor_outlined,
+              progress: true,
+              actions: [
+                dialogButton('Cancel', onPressed: onClose, isOutline: true)
+              ],
+              onCancel: onClose,
+            )
+          : CustomAlertDialog(
+              content: SelectionArea(child: msgboxContent(type, title, text)),
+              actions: [
+                dialogButton('Cancel', onPressed: onClose, isOutline: true)
+              ],
+              onCancel: onClose),
       tag: '$sessionId-waiting-for-image',
     );
     waitForImageDialogShow.value = true;
@@ -4043,6 +4033,9 @@ enum ConnType {
   terminal
 }
 
+String portForwardTabKey(String id, bool isRdp) =>
+    isRdp ? 'rdp:$id' : 'tcp:$id';
+
 /// Flutter state manager and data communication with the Rust core.
 class FFI {
   var id = '';
@@ -4051,7 +4044,7 @@ class FFI {
   var closed = false;
 
   /// dialogManager use late to ensure init after main page binding [globalKey]
-  late final dialogManager = OverlayDialogManager();
+  late final dialogManager = OverlayDialogManager(session: WeakReference(this));
 
   late final SessionID sessionId;
   late final ImageModel imageModel; // session
@@ -4158,7 +4151,7 @@ class FFI {
     } else if (isViewCamera) {
       connType = ConnType.viewCamera;
     } else if (isPortForward) {
-      connType = ConnType.portForward;
+      connType = isRdp ? ConnType.rdp : ConnType.portForward;
     } else if (isTerminal) {
       connType = ConnType.terminal;
     } else {

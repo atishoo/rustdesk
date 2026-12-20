@@ -49,6 +49,14 @@ struct Book {
     enabled: bool,
 }
 
+impl Book {
+    // Keep the ownership marker on IPC and persisted jobs. A GUID alone can
+    // also refer to a book that does not belong to this account.
+    fn is_personal_target(&self) -> bool {
+        self.personal && self.legacy == self.guid.is_empty()
+    }
+}
+
 #[derive(Clone)]
 struct Source {
     binding: String,
@@ -112,25 +120,26 @@ pub(crate) fn configure(json: &str) {
         return;
     }
     let name = cache["current_ab_name"].as_str().unwrap_or_default();
-    let entry = cache["ab_entries"].as_array().and_then(|entries| {
+    let Some(entry) = cache["ab_entries"].as_array().and_then(|entries| {
         entries
             .iter()
             .find(|entry| entry["name"].as_str() == Some(name))
-    });
-    if cache["sync_enabled"].as_bool() != Some(false) && (name.is_empty() || entry.is_none()) {
+    }) else {
         return;
-    }
-    let guid = entry
-        .and_then(|entry| entry["guid"].as_str())
-        .unwrap_or_default();
+    };
+    let Some(guid) = entry["guid"].as_str() else {
+        return;
+    };
     let book = Book {
         guid: guid.to_owned(),
         personal: name == PERSONAL || name == LEGACY,
         legacy: name == LEGACY,
-        enabled: cache["sync_enabled"].as_bool() == Some(true)
-            && (name == LEGACY || !guid.is_empty()),
+        enabled: cache["sync_enabled"].as_bool() == Some(true),
     };
-    let fingerprint = super::deployment_digest(&[&entry.unwrap_or(&Value::Null).to_string()]);
+    if !book.is_personal_target() {
+        return;
+    }
+    let fingerprint = super::deployment_digest(&[&entry.to_string()]);
     let mut source = SOURCE.lock().unwrap();
     if source.binding != binding
         || source.book.as_ref() != Some(&book)
@@ -347,10 +356,7 @@ pub(crate) async fn forget_password_request(value: &str) -> Option<String> {
         let mut host = HOST.lock().unwrap();
         load(&mut host)?;
         let mut jobs = host.stored.clone();
-        for job in jobs
-            .iter_mut()
-            .filter(|job| job.binding == binding && job.book.personal)
-        {
+        for job in jobs.iter_mut().filter(|job| job.binding == binding) {
             if let Some(peer) = job.pending.get_mut(&id) {
                 peer.remove("hash");
             }
@@ -452,13 +458,26 @@ fn load(host: &mut Host) -> ResultType<()> {
         .map_err(|_| anyhow!("Invalid encrypted address book synchronization"))?;
     let plaintext = symmetric_crypt(&encrypted, false)
         .map_err(|_| anyhow!("Could not decrypt pending address book synchronization"))?;
-    host.stored = serde_json::from_slice(&plaintext)?;
+    let mut jobs: Vec<Stored> = serde_json::from_slice(&plaintext)?;
+    let count = jobs.len();
+    jobs.retain(|job| job.book.is_personal_target());
+    if jobs.len() != count {
+        save(&jobs)?;
+    }
+    host.stored = jobs;
     host.loaded = true;
     Ok(())
 }
 
 pub(crate) fn ipc_request(value: &str) -> Option<String> {
     let payload: Payload = serde_json::from_str(value).ok()?;
+    if payload
+        .book
+        .as_ref()
+        .is_some_and(|book| !book.is_personal_target())
+    {
+        return None;
+    }
     let context = context()?;
     if payload.binding != context.binding || payload.source.is_empty() {
         return None;
@@ -473,10 +492,7 @@ pub(crate) fn ipc_request(value: &str) -> Option<String> {
             Some(mut book) => {
                 book.enabled &= payload.sync_enabled && context.sync_enabled;
                 let index = jobs.iter().position(|current| {
-                    current.source == payload.source
-                        && current.book.guid == book.guid
-                        && current.book.personal == book.personal
-                        && current.book.legacy == book.legacy
+                    current.source == payload.source && current.book.guid == book.guid
                 });
                 if let Some(index) = index {
                     let last = jobs
@@ -633,12 +649,10 @@ fn complete(account: &Context, job: &Stored, ids: &[String], changed: bool) -> R
     Ok(())
 }
 
-fn patch(peer: &Value, recent: &Recent, personal: bool) -> Map<String, Value> {
+fn patch(peer: &Value, recent: &Recent) -> Map<String, Value> {
     let mut patch = Map::new();
     for field in ["username", "hostname", "platform", "hash"] {
-        if (field == "hash" && !personal)
-            || (field != "hash" && peer["sameServer"].as_bool() == Some(true))
-        {
+        if field != "hash" && peer["sameServer"].as_bool() == Some(true) {
             continue;
         }
         if let Some(value) = recent.get(field).filter(|value| !value.is_empty()) {
@@ -653,24 +667,33 @@ fn patch(peer: &Value, recent: &Recent, personal: bool) -> Map<String, Value> {
 async fn synchronize(account: &Context, job: &Stored) -> ResultType<()> {
     let mut job = job.clone();
     let guid: String = url::form_urlencoded::byte_serialize(job.book.guid.as_bytes()).collect();
-    let response = request(
-        account,
-        &job,
-        Method::POST,
-        &format!("/api/ab/peers?ab={guid}"),
-        None,
-    )
-    .await?;
-    let peers = response["data"]
-        .as_array()
-        .ok_or_else(|| anyhow!("Invalid address book peers response"))?;
+    let mut peers = Vec::new();
+    for page in 1.. {
+        let mut response = request(
+            account,
+            &job,
+            Method::POST,
+            &format!("/api/ab/peers?ab={guid}&current={page}&pageSize=1000"),
+            None,
+        )
+        .await?;
+        let total = response["total"].as_u64().unwrap_or_default();
+        let rows = response["data"]
+            .as_array_mut()
+            .ok_or_else(|| anyhow!("Invalid address book peers response"))?;
+        if rows.is_empty() {
+            break;
+        }
+        peers.append(rows);
+        if peers.len() as u64 >= total {
+            break;
+        }
+    }
     let mut unchanged = Vec::new();
     let mut updates = Vec::new();
     for (id, recent) in &job.pending {
         let peer = peers.iter().find(|peer| peer["id"].as_str() == Some(id));
-        let mut values = peer
-            .map(|peer| patch(peer, recent, job.book.personal))
-            .unwrap_or_default();
+        let mut values = peer.map(|peer| patch(peer, recent)).unwrap_or_default();
         if values.is_empty() {
             unchanged.push(id.clone());
         } else {

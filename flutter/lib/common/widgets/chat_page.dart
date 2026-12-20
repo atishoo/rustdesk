@@ -5,6 +5,7 @@ import 'package:flutter_hbb/models/chat_model.dart';
 import 'package:get/get.dart';
 import 'package:provider/provider.dart';
 
+import '../../desktop/capylink_ui/chat.dart';
 import '../../mobile/pages/home_page.dart';
 
 enum ChatPageType {
@@ -76,15 +77,28 @@ class ChatPage extends StatelessWidget implements PageShape {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final panel = isDesktop && type != ChatPageType.mobileMain;
+    final compact = panel && desktopType != DesktopType.main;
+    final floating = panel && type != ChatPageType.desktopCM;
+    final dark = theme.brightness == Brightness.dark;
+    final receivedColor = !panel
+        ? Colors.blueGrey
+        : dark
+            ? const Color(0xff293e56)
+            : const Color(0xffeaf3ff);
     return ChangeNotifierProvider.value(
       value: chatModel,
       child: Container(
-        color: Theme.of(context).scaffoldBackgroundColor,
+        color: floating
+            ? (dark ? const Color(0xff18202d) : const Color(0xfff4f7fb))
+            : theme.scaffoldBackgroundColor,
         child: Consumer<ChatModel>(
           builder: (context, chatModel, child) {
-            bool isOwn(ChatMessage message) => type == ChatPageType.desktopCM
-                ? message.user.id == chatModel.me.id
-                : message.user.id.isBlank!;
+            bool isOwn(ChatMessage message) =>
+                panel || type == ChatPageType.desktopCM
+                    ? message.user.id == chatModel.me.id
+                    : message.user.id.isBlank!;
 
             final readOnly = type == ChatPageType.mobileMain &&
                     (chatModel.currentKey.connId == ChatModel.clientModeID ||
@@ -107,54 +121,115 @@ class ChatPage extends StatelessWidget implements PageShape {
                             .messages[chatModel.currentKey]?.chatMessages ??
                         [],
                     readOnly: readOnly,
+                    messageListOptions: floating
+                        ? floatingChatDates(theme)
+                        : MessageListOptions(
+                            dateSeparatorBuilder: panel
+                                ? (time) =>
+                                    DateUtils.isSameDay(time, DateTime.now())
+                                        ? const SizedBox(height: 8)
+                                        : DefaultDateSeparator(
+                                            date: time,
+                                            padding: const EdgeInsets.symmetric(
+                                                vertical: 8),
+                                          )
+                                : null,
+                          ),
                     inputOptions: InputOptions(
+                      alwaysShowSend: panel,
+                      inputMaxLines: compact ? 3 : 5,
+                      inputToolbarStyle:
+                          panel ? desktopChatComposer(theme) : null,
+                      inputToolbarMargin: panel
+                          ? EdgeInsets.fromLTRB(
+                              compact ? 12 : 0, 12, compact ? 12 : 0, 4)
+                          : const EdgeInsets.only(top: 8),
+                      inputToolbarPadding: panel
+                          ? const EdgeInsets.fromLTRB(16, 5, 5, 5)
+                          : const EdgeInsets.all(8),
                       focusNode: chatModel.inputNode,
                       textController: chatModel.textController,
                       inputTextStyle: TextStyle(
-                          fontSize: 14,
-                          color: Theme.of(context).textTheme.titleLarge?.color),
-                      inputDecoration: InputDecoration(
-                        isDense: true,
-                        hintText: translate('Write a message'),
-                        filled: true,
-                        fillColor: Theme.of(context).colorScheme.background,
-                        contentPadding: EdgeInsets.all(10),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10.0),
-                          borderSide: const BorderSide(
-                            width: 1,
-                            style: BorderStyle.solid,
-                          ),
-                        ),
-                      ),
-                      sendButtonBuilder: (send) => defaultSendButton(
-                        padding:
-                            EdgeInsets.symmetric(horizontal: 6, vertical: 0),
-                        color: MyTheme.accent,
-                        icon: Icons.send_rounded,
-                      )(chatModel.isConnManager
-                          ? () => chatModel.checkSend(send)
-                          : send),
+                          fontSize: panel && !compact ? 15 : 14,
+                          color: theme.textTheme.titleLarge?.color),
+                      inputDecoration: panel
+                          ? InputDecoration.collapsed(
+                              hintText: translate('Write a message'))
+                          : InputDecoration(
+                              isDense: true,
+                              hintText: translate('Write a message'),
+                              filled: true,
+                              fillColor: theme.colorScheme.background,
+                              contentPadding: const EdgeInsets.all(10),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                      sendButtonBuilder: (send) {
+                        final submit = chatModel.isConnManager
+                            ? () => chatModel.checkSend(send)
+                            : send;
+                        if (panel) {
+                          return DesktopSendButton(
+                            controller: chatModel.textController,
+                            onSend: submit,
+                          );
+                        }
+                        return defaultSendButton(
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          color: MyTheme.accent,
+                          icon: Icons.send_rounded,
+                        )(submit);
+                      },
                     ),
                     messageOptions: MessageOptions(
                       showOtherUsersAvatar: false,
                       showOtherUsersName: false,
                       textColor: Colors.white,
-                      maxWidth: constraints.maxWidth * 0.7,
+                      spaceWhenAvatarIsHidden: floating ? 12 : 10,
+                      maxWidth: constraints.maxWidth * (compact ? .82 : .7),
+                      messagePadding: panel
+                          ? EdgeInsets.symmetric(
+                              horizontal: 12, vertical: floating ? 9 : 7)
+                          : const EdgeInsets.all(11),
+                      marginDifferentAuthor:
+                          EdgeInsets.only(top: panel ? 10 : 15),
+                      marginSameAuthor: EdgeInsets.only(top: panel ? 5 : 2),
                       messageTextBuilder: (message, _, __) {
                         final isOwnMessage = isOwn(message);
+                        final textColor = panel && !isOwnMessage && !dark
+                            ? const Color(0xff0a213e)
+                            : Colors.white;
+                        final time =
+                            "${message.createdAt.hour}:${message.createdAt.minute.toString().padLeft(2, '0')}";
+                        if (floating) {
+                          return Tooltip(
+                            message: time,
+                            child: Text(message.text,
+                                style: TextStyle(
+                                    color: textColor,
+                                    fontSize: 14,
+                                    height: 1.4)),
+                          );
+                        }
                         return Column(
                           crossAxisAlignment: isOwnMessage
                               ? CrossAxisAlignment.end
                               : CrossAxisAlignment.start,
                           children: <Widget>[
                             Text(message.text,
-                                style: TextStyle(color: Colors.white)),
+                                style: TextStyle(
+                                    color: textColor,
+                                    fontSize:
+                                        panel ? (compact ? 14 : 15) : null)),
                             Text(
-                              "${message.createdAt.hour}:${message.createdAt.minute.toString().padLeft(2, '0')}",
+                              time,
                               style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 8,
+                                color: panel
+                                    ? textColor
+                                        .withAlpha(isOwnMessage ? 230 : 170)
+                                    : textColor,
+                                fontSize: panel ? 11 : 8,
                               ),
                             ).marginOnly(top: 3),
                           ],
@@ -163,9 +238,11 @@ class ChatPage extends StatelessWidget implements PageShape {
                       messageDecorationBuilder:
                           (message, previousMessage, nextMessage) {
                         final isOwnMessage = isOwn(message);
+                        if (floating) {
+                          return floatingChatBubble(theme, isOwnMessage);
+                        }
                         return defaultMessageDecoration(
-                          color:
-                              isOwnMessage ? MyTheme.accent : Colors.blueGrey,
+                          color: isOwnMessage ? MyTheme.accent : receivedColor,
                           borderTopLeft: 8,
                           borderTopRight: 8,
                           borderBottomRight: isOwnMessage ? 2 : 8,

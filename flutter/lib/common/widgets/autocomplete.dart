@@ -180,7 +180,7 @@ class AllPeersLoader {
       return;
     }
     peers = mergeAutocompletePeers(
-      addressBookPeers: gFFI.abModel.allPeers(),
+      addressBookPeers: gFFI.abModel.currentAbPeers,
       groupPeers: gFFI.groupModel.peers,
       lanPeers: gFFI.lanPeersModel.peers,
       recentPeers: gFFI.recentPeersModel.peers,

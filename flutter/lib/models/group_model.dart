@@ -13,10 +13,7 @@ import '../utils/http_service.dart' as http;
 class GroupModel {
   final RxBool groupLoading = false.obs;
   final RxString groupLoadError = "".obs;
-  final RxList<UserPayload> users = RxList.empty(growable: true);
   final RxList<Peer> peers = RxList.empty(growable: true);
-  final RxString selectedAccessibleItemName = ''.obs;
-  final RxString searchAccessibleItemNameText = ''.obs;
   WeakReference<FFI> parent;
   var initialized = false;
   var _cacheLoadOnceFlag = false;
@@ -40,8 +37,6 @@ class GroupModel {
   }
 
   final Map<String, VoidCallback> _peerIdUpdateListeners = {};
-
-  bool get emtpy => users.isEmpty && peers.isEmpty;
 
   late final Peers peersModel;
 
@@ -117,26 +112,11 @@ class GroupModel {
   }
 
   Future<void> _pull() async {
-    List<UserPayload> tmpUsers = List.empty(growable: true);
-    if (!await _getUsers(tmpUsers)) {
-      return;
-    }
     List<Peer> tmpPeers = List.empty(growable: true);
     if (!await _getPeers(tmpPeers)) {
       return;
     }
     if (!await _pullIsCurrent()) return;
-    // me first
-    var index =
-        tmpUsers.indexWhere((user) => user.email == gFFI.userModel.email.value);
-    if (index != -1) {
-      var user = tmpUsers.removeAt(index);
-      tmpUsers.insert(0, user);
-    }
-    users.value = tmpUsers;
-    if (!users.any((u) => u.email == selectedAccessibleItemName.value)) {
-      selectedAccessibleItemName.value = '';
-    }
     // recover online
     final oldOnlineIDs = peers.where((e) => e.online).map((e) => e.id).toList();
     _peersContext = _pullContext;
@@ -178,72 +158,6 @@ class GroupModel {
     await pull(quiet: true);
   }
 
-  Future<bool> _getUsers(List<UserPayload> tmpUsers) async {
-    final [apiServer, token] = _pullContext!;
-    final api = "$apiServer/api/users";
-    try {
-      var uri0 = Uri.parse(api);
-      final pageSize = 100;
-      var total = 0;
-      int current = 0;
-      do {
-        current += 1;
-        var uri = Uri(
-            scheme: uri0.scheme,
-            host: uri0.host,
-            path: uri0.path,
-            port: uri0.port,
-            queryParameters: {
-              'current': current.toString(),
-              'pageSize': pageSize.toString(),
-              'accessible': '',
-              'status': '1',
-            });
-        final resp =
-            await http.get(uri, headers: {'Authorization': 'Bearer $token'});
-        _statusCode = resp.statusCode;
-        Map<String, dynamic> json =
-            _jsonDecodeResp(decode_http_response(resp), resp.statusCode);
-        if (json.containsKey('error')) {
-          if (json['error'] == 'Admin required!' ||
-              json['error']
-                  .toString()
-                  .contains('ambiguous column name: status')) {
-            throw translate('upgrade_capylink_server_pro_to_{1.1.10}_tip');
-          } else {
-            throw json['error'];
-          }
-        }
-        if (resp.statusCode != 200) {
-          throw 'HTTP ${resp.statusCode}';
-        }
-        if (json.containsKey('total')) {
-          if (total == 0) total = json['total'];
-          if (json.containsKey('data')) {
-            final data = json['data'];
-            if (data is List) {
-              for (final user in data) {
-                final u = UserPayload.fromJson(user);
-                int index = tmpUsers.indexWhere((e) => e.email == u.email);
-                if (index < 0) {
-                  tmpUsers.add(u);
-                } else {
-                  tmpUsers[index] = u;
-                }
-              }
-            }
-          }
-        }
-      } while (current * pageSize < total);
-      return true;
-    } catch (err) {
-      debugPrint('get accessible users: $err');
-      groupLoadError.value =
-          '${translate('pull_group_failed_tip')}: ${translate(err.toString())}';
-    }
-    return false;
-  }
-
   Future<bool> _getPeers(List<Peer> tmpPeers) async {
     try {
       final [apiServer, token] = _pullContext!;
@@ -257,8 +171,6 @@ class GroupModel {
         var queryParameters = {
           'current': current.toString(),
           'pageSize': pageSize.toString(),
-          'accessible': '',
-          'status': '1',
         };
         var uri = Uri(
             scheme: uri0.scheme,
@@ -286,6 +198,7 @@ class GroupModel {
               for (final p in data) {
                 final peerPayload = PeerPayload.fromJson(p);
                 final peer = PeerPayload.toPeer(peerPayload);
+                if ((peer.aliasRowId ?? 0) <= 0) continue;
                 int index = tmpPeers.indexWhere((e) => e.id == peer.id);
                 if (index < 0) {
                   tmpPeers.add(peer);
@@ -299,9 +212,8 @@ class GroupModel {
       } while (current * pageSize < total);
       return true;
     } catch (err) {
-      debugPrint('get accessible peers: $err');
       groupLoadError.value =
-          '${translate('pull_group_failed_tip')}: ${translate(err.toString())}';
+          '${translate('My devices')}: ${translate(err.toString())}';
     }
     return false;
   }
@@ -326,7 +238,6 @@ class GroupModel {
       final map = (<String, dynamic>{
         'api_server': context[0],
         "access_token": context[1],
-        "users": users.map((e) => e.toGroupCacheJson()).toList(),
         'peers': peers.map((e) => e.toGroupCacheJson()).toList()
       });
       bind.mainSaveGroup(json: jsonEncode(map));
@@ -358,16 +269,11 @@ class GroupModel {
         return;
       }
       _peersContext = context;
-      users.clear();
       peers.clear();
-      if (data['users'] is List) {
-        for (var u in data['users']) {
-          users.add(UserPayload.fromJson(u));
-        }
-      }
       if (data['peers'] is List) {
         for (final peer in data['peers']) {
-          peers.add(Peer.fromJson(peer));
+          final device = Peer.fromJson(peer);
+          if ((device.aliasRowId ?? 0) > 0) peers.add(device);
         }
         _callbackPeerUpdate();
       }
@@ -380,9 +286,8 @@ class GroupModel {
     initialized = false;
     _peersContext = null;
     groupLoadError.value = '';
-    users.clear();
     peers.clear();
-    selectedAccessibleItemName.value = '';
+    _callbackPeerUpdate();
     await bind.mainClearGroup();
   }
 
@@ -401,11 +306,12 @@ class GroupModel {
   }
 
   void _tryHandlePullError() {
-    String errorMessage = groupLoadError.value;
-    // The error message is "Retrieving accessible devices is disabled."
-    if (errorMessage.toLowerCase().contains('disabled')) {
-      users.clear();
+    if (_statusCode == 401 ||
+        _statusCode == 403 ||
+        groupLoadError.value.toLowerCase().contains('disabled')) {
+      _peersContext = null;
       peers.clear();
+      _callbackPeerUpdate();
     }
   }
 }

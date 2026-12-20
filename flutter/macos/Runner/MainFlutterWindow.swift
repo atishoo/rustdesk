@@ -88,6 +88,11 @@ class MainFlutterWindow: NSWindow {
         }
 
         super.awakeFromNib()
+        if !CommandLine.arguments.contains("--cm") && !CommandLine.arguments.contains("--install") {
+            collectionBehavior.subtract([.fullScreenPrimary, .fullScreenAuxiliary, .fullScreenAllowsTiling])
+            collectionBehavior.formUnion([.fullScreenNone, .fullScreenDisallowsTiling])
+            standardWindowButton(.zoomButton)?.isEnabled = false
+        }
     }
 
     override public func order(_ place: NSWindow.OrderingMode, relativeTo otherWin: Int) {
@@ -216,17 +221,30 @@ class MainFlutterWindow: NSWindow {
                 case "terminate":
                     NSApplication.shared.terminate(self)
                     result(nil)
-                case "showLocalComputerUseControls":
-                    guard #available(macOS 14, *), let window = registrar.view?.window else {
-                        result(false)
+                case "setLocalComputerUseEnabled":
+                    guard #available(macOS 14, *), let enabled = call.arguments as? Bool,
+                          registrar.view?.window === self else {
+                        result(nil)
                         return
                     }
                     DispatchQueue.main.async {
-                        ComputerUseSocket.showControls(in: window)
-                        result(true)
+                        ComputerUseSocket.setEnabled(enabled, in: self) { error in
+                            if let error {
+                                result(FlutterError(code: "computer_use_unavailable", message: error, details: nil))
+                            } else {
+                                result(enabled)
+                            }
+                        }
                     }
-                case "canRecordAudio":
-                    switch AVCaptureDevice.authorizationStatus(for: .audio) {
+                case "canRecordAudio", "canUseCamera":
+                    let camera = call.method == "canUseCamera"
+                    if camera {
+                        guard #available(macOS 10.15, *) else {
+                            result(nil)
+                            return
+                        }
+                    }
+                    switch AVCaptureDevice.authorizationStatus(for: camera ? .video : .audio) {
                     case .authorized:
                         result(1)
                         break
@@ -237,8 +255,9 @@ class MainFlutterWindow: NSWindow {
                         result(-1)
                         break
                     }
-                case "requestRecordAudio":
-                    AVCaptureDevice.requestAccess(for: .audio, completionHandler: { granted in
+                case "requestRecordAudio", "requestCamera":
+                    let media: AVMediaType = call.method == "requestCamera" ? .video : .audio
+                    AVCaptureDevice.requestAccess(for: media, completionHandler: { granted in
                         DispatchQueue.main.async {
                             result(granted)
                         }

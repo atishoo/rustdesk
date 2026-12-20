@@ -4,6 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common/widgets/dialog.dart';
 import 'package:flutter_hbb/consts.dart';
+import 'package:flutter_hbb/desktop/capylink_ui/menu.dart';
+import 'package:flutter_hbb/desktop/capylink_ui/peer_dialog.dart';
+import 'package:flutter_hbb/desktop/capylink_ui/peer_list.dart';
 import 'package:flutter_hbb/models/peer_tab_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
 import 'package:get/get.dart';
@@ -11,18 +14,19 @@ import 'package:provider/provider.dart';
 
 import '../../common.dart';
 import '../../common/formatter/id_formatter.dart';
+import '../../models/model.dart' show ConnType;
 import '../../models/peer_model.dart';
 import '../../models/platform_model.dart';
 import '../../desktop/widgets/material_mod_popup_menu.dart' as mod_menu;
 import '../../desktop/widgets/popup_menu.dart';
 import 'dart:math' as math;
 
-typedef PopupMenuEntryBuilder = Future<List<mod_menu.PopupMenuEntry<String>>>
-    Function(BuildContext);
+typedef PopupMenuEntryBuilder = Future<List<MenuEntryBase<String>>> Function(
+    BuildContext);
 
 enum PeerUiType { grid, tile, list }
 
-final peerCardUiType = PeerUiType.grid.obs;
+final peerCardUiType = (isDesktop ? PeerUiType.list : PeerUiType.grid).obs;
 
 bool? hideUsernameOnCard;
 
@@ -96,6 +100,9 @@ class _PeerCardState extends State<_PeerCard>
 
   Widget _buildLandscape() {
     final peer = super.widget.peer;
+    if (isDesktop) {
+      return gestureDetector(child: _buildPeerTile(context, peer, null));
+    }
     var deco = Rx<BoxDecoration?>(
       BoxDecoration(
         border: Border.all(color: Colors.transparent, width: _borderWidth),
@@ -171,18 +178,8 @@ class _PeerCardState extends State<_PeerCard>
             alignment: Alignment.center,
             width: isPortrait ? 50 : 42,
             height: isPortrait ? 50 : null,
-            child: Stack(
-              children: [
-                getPlatformImage(peer.platform, size: isPortrait ? 38 : 30)
-                    .paddingAll(6),
-                if (_shouldBuildPasswordIcon(peer))
-                  Positioned(
-                    top: 1,
-                    left: 1,
-                    child: Icon(Icons.key, size: 6, color: Colors.white),
-                  ),
-              ],
-            )),
+            child: getPlatformImage(peer.platform, size: isPortrait ? 38 : 30)
+                .paddingAll(6)),
         Expanded(
           child: Container(
             decoration: BoxDecoration(
@@ -272,24 +269,46 @@ class _PeerCardState extends State<_PeerCard>
           : peer.tags.isNotEmpty
               ? '${translate('Tags')}: ${peer.tags.join(', ')}'
               : '',
-      child: Stack(children: [
-        Obx(
-          () => deco == null
-              ? makeChild(stateGlobal.isPortrait.isTrue, peer)
-              : Container(
-                  foregroundDecoration: deco.value,
-                  child: makeChild(stateGlobal.isPortrait.isTrue, peer),
-                ),
-        ),
-        if (colors.isNotEmpty)
-          Obx(() => Positioned(
-                top: 2,
-                right: stateGlobal.isPortrait.isTrue ? 20 : 10,
-                child: CustomPaint(
-                  painter: TagPainter(radius: 3, colors: colors),
-                ),
-              ))
-      ]),
+      child: Stack(
+          fit: isDesktop && peerCardUiType.value != PeerUiType.list
+              ? StackFit.expand
+              : StackFit.loose,
+          children: [
+            if (isDesktop)
+              CapyLinkPeerRow(
+                peer: peer,
+                view: peerCardUiType.value,
+                selected: gFFI.peerTabModel.isPeerSelected(peer.id),
+                showNote: _showNote(peer),
+                hideUsername: hideUsernameOnCard == true,
+                trailing: checkBoxOrActionMoreLandscape(peer, isTile: true),
+                onSecondaryTapUp: gFFI.peerTabModel.multiSelectionMode
+                    ? null
+                    : (details) {
+                        final pos = details.globalPosition;
+                        _menuPos = RelativeRect.fromLTRB(
+                            pos.dx, pos.dy, pos.dx, pos.dy);
+                        _showPeerMenu(peer.id);
+                      },
+              )
+            else
+              Obx(
+                () => deco == null
+                    ? makeChild(stateGlobal.isPortrait.isTrue, peer)
+                    : Container(
+                        foregroundDecoration: deco.value,
+                        child: makeChild(stateGlobal.isPortrait.isTrue, peer),
+                      ),
+              ),
+            if (colors.isNotEmpty)
+              Obx(() => Positioned(
+                    top: 2,
+                    right: stateGlobal.isPortrait.isTrue ? 20 : 10,
+                    child: CustomPaint(
+                      painter: TagPainter(radius: 3, colors: colors),
+                    ),
+                  ))
+          ]),
     );
   }
 
@@ -406,12 +425,6 @@ class _PeerCardState extends State<_PeerCard>
           : '',
       child: Stack(children: [
         child,
-        if (_shouldBuildPasswordIcon(peer))
-          Positioned(
-            top: 4,
-            left: 12,
-            child: Icon(Icons.key, size: 12, color: Colors.white),
-          ),
         if (colors.isNotEmpty)
           Positioned(
             top: 4,
@@ -454,7 +467,7 @@ class _PeerCardState extends State<_PeerCard>
               child: checkbox)
           : checkbox;
     } else {
-      if (isWebDesktop) return _actionMoreWeb(peer);
+      if (isWebDesktop) return _actionMoreButton(peer);
       return InkWell(
           child: const Padding(
               padding: EdgeInsets.all(12), child: Icon(Icons.more_vert)),
@@ -499,7 +512,9 @@ class _PeerCardState extends State<_PeerCard>
         return checkbox.marginOnly(right: right);
       }
     } else {
-      return isWebDesktop ? _actionMoreWeb(peer) : _actionMore(peer);
+      return isWebDesktop || isDesktop
+          ? _actionMoreButton(peer)
+          : _actionMore(peer);
     }
   }
 
@@ -512,12 +527,13 @@ class _PeerCardState extends State<_PeerCard>
       onPointerUp: (_) => _showPeerMenu(peer.id),
       child: build_more(context));
 
-  Widget _actionMoreWeb(Peer peer) => Semantics(
+  Widget _actionMoreButton(Peer peer) => Semantics(
       container: true,
       button: true,
       label: translate('More'),
       child: Builder(
-          builder: (context) => build_more(context, onTap: () {
+          builder: (context) =>
+              build_more(context, horizontal: isDesktop, onTap: () {
                 final box = context.findRenderObject() as RenderBox;
                 final position =
                     box.localToGlobal(box.size.center(Offset.zero));
@@ -526,19 +542,25 @@ class _PeerCardState extends State<_PeerCard>
                 _showPeerMenu(peer.id);
               })));
 
-  bool _shouldBuildPasswordIcon(Peer peer) {
-    if (gFFI.peerTabModel.currentTab != PeerTabIndex.ab.index) return false;
-    if (gFFI.abModel.current.isPersonal()) return false;
-    return peer.password.isNotEmpty;
-  }
-
   /// Show the peer menu and handle user's choice.
   /// User might remove the peer or send a file to the peer.
   void _showPeerMenu(String id) async {
+    final entries = await widget.popupMenuEntryBuilder(context);
+    if (!mounted || widget.peer.id != id || entries.isEmpty) return;
+    if (isDesktop) {
+      await CapyLinkMenu(context,
+              width: 272, switchIcon: Icons.alt_route_rounded)
+          .show(entries, position: _menuPos);
+      return;
+    }
+    const config = MenuConfig(
+        commonColor: CustomPopupMenuTheme.commonColor,
+        height: CustomPopupMenuTheme.height,
+        dividerHeight: CustomPopupMenuTheme.dividerHeight);
     await mod_menu.showMenu(
       context: context,
       position: _menuPos,
-      items: await super.widget.popupMenuEntryBuilder(context),
+      items: entries.expand((e) => e.build(context, config)).toList(),
       elevation: 8,
     );
   }
@@ -563,21 +585,9 @@ abstract class BasePeerCard extends StatelessWidget {
       tab: tab,
       connect: (BuildContext context, String id) =>
           connectInPeerTab(context, peer, tab),
-      popupMenuEntryBuilder: _buildPopupMenuEntry,
+      popupMenuEntryBuilder: _buildMenuItems,
     );
   }
-
-  Future<List<mod_menu.PopupMenuEntry<String>>> _buildPopupMenuEntry(
-          BuildContext context) async =>
-      (await _buildMenuItems(context))
-          .map((e) => e.build(
-              context,
-              const MenuConfig(
-                  commonColor: CustomPopupMenuTheme.commonColor,
-                  height: CustomPopupMenuTheme.height,
-                  dividerHeight: CustomPopupMenuTheme.dividerHeight)))
-          .expand((i) => i)
-          .toList();
 
   @protected
   Future<List<MenuEntryBase<String>>> _buildMenuItems(BuildContext context);
@@ -585,169 +595,62 @@ abstract class BasePeerCard extends StatelessWidget {
   @protected
   Future<List<MenuEntryBase<String>>> _buildConnectionMenuItems(
       BuildContext context) async {
-    final List<MenuEntryBase<String>> menuItems = [
-      _connectAction(context),
-      _transferFileAction(context),
-      if (!isViewCameraMenuHidden()) _viewCameraAction(context),
-      if (!isTerminalMenuHidden()) _terminalAction(context),
+    final windowsPeer = peer.platform == kPeerPlatformWindows;
+    final terminal = !isTerminalMenuHidden();
+    final tunneling = isDesktop && !isTcpTunnelingMenuHidden();
+
+    // Keep the regular actions and their approval variants in sync.
+    List<MenuEntryBase<String>> actions({required bool approval}) {
+      MenuEntryButton<String> action(ConnType type, {bool admin = false}) {
+        final showId =
+            type == ConnType.defaultConn && !approval && peer.alias.isNotEmpty;
+        return MenuEntryButton<String>(
+          childBuilder: (style) => connectionMenuLabel(type,
+              admin: admin, id: showId ? peer.id : null, style: style),
+          proc: () {
+            if (admin) setEnvTerminalAdmin();
+            connectInPeerTab(
+              context,
+              peer,
+              tab,
+              isFileTransfer: type == ConnType.fileTransfer,
+              isViewCamera: type == ConnType.viewCamera,
+              isTcpTunneling: type == ConnType.portForward,
+              isRDP: type == ConnType.rdp,
+              isTerminal: type == ConnType.terminal,
+              loginMethod: approval ? 'request-approval' : '',
+            );
+          },
+          padding: menuPadding,
+          dismissOnClicked: true,
+        );
+      }
+
+      return [
+        action(ConnType.defaultConn),
+        action(ConnType.fileTransfer),
+        if (!isViewCameraMenuHidden()) action(ConnType.viewCamera),
+        if (terminal) action(ConnType.terminal),
+        if (windowsPeer && terminal) action(ConnType.terminal, admin: true),
+        if (tunneling && peer.platform != kPeerPlatformAndroid)
+          action(ConnType.portForward),
+        if (tunneling && isWindows && windowsPeer)
+          approval ? action(ConnType.rdp) : _rdpAction(context, peer.id),
+      ];
+    }
+
+    return [
+      ...actions(approval: false),
+      MenuEntryDivider<String>(),
+      MenuEntrySubMenu<String>(
+        text: translate('Request approval'),
+        dismissParentOnCanceled: true,
+        arrowScale: 1.0,
+        padding: menuPadding,
+        entries: actions(approval: true),
+      ),
+      if (!isWeb) await _forceAlwaysRelayAction(peer.id),
     ];
-
-    if (peer.platform == kPeerPlatformWindows && !isTerminalMenuHidden()) {
-      menuItems.add(_terminalRunAsAdminAction(context));
-    }
-
-    if (isDesktop &&
-        peer.platform != kPeerPlatformAndroid &&
-        !isTcpTunnelingMenuHidden()) {
-      menuItems.add(_tcpTunnelingAction(context));
-    }
-    if (isWindows &&
-        peer.platform == kPeerPlatformWindows &&
-        !isTcpTunnelingMenuHidden()) {
-      menuItems.add(_rdpAction(context, peer.id));
-    }
-    menuItems.add(MenuEntryDivider<String>());
-    menuItems.add(_requestApprovalAction(context));
-    // menuItems.add(await _openNewConnInOptAction(peer.id));
-    if (!isWeb) {
-      menuItems.add(await _forceAlwaysRelayAction(peer.id));
-    }
-    return menuItems;
-  }
-
-  MenuEntryButton<String> _connectCommonAction(
-    BuildContext context,
-    String title, {
-    bool isFileTransfer = false,
-    bool isViewCamera = false,
-    bool isTcpTunneling = false,
-    bool isRDP = false,
-    bool isTerminal = false,
-    bool isTerminalRunAsAdmin = false,
-    String loginMethod = '',
-  }) {
-    return MenuEntryButton<String>(
-      childBuilder: (TextStyle? style) => Text(title, style: style),
-      proc: () {
-        if (isTerminalRunAsAdmin) {
-          setEnvTerminalAdmin();
-        }
-        connectInPeerTab(
-          context,
-          peer,
-          tab,
-          isFileTransfer: isFileTransfer,
-          isViewCamera: isViewCamera,
-          isTcpTunneling: isTcpTunneling,
-          isRDP: isRDP,
-          isTerminal: isTerminal || isTerminalRunAsAdmin,
-          loginMethod: loginMethod,
-        );
-      },
-      padding: menuPadding,
-      dismissOnClicked: true,
-    );
-  }
-
-  MenuEntryBase<String> _requestApprovalAction(BuildContext context) {
-    MenuEntryButton<String> action(String title,
-            {bool isFileTransfer = false,
-            bool isViewCamera = false,
-            bool isTcpTunneling = false,
-            bool isRDP = false,
-            bool isTerminal = false,
-            bool isTerminalRunAsAdmin = false}) =>
-        _connectCommonAction(
-          context,
-          isTerminal || isTerminalRunAsAdmin
-              ? '${translate(title)} (beta)'
-              : translate(title),
-          isFileTransfer: isFileTransfer,
-          isViewCamera: isViewCamera,
-          isTcpTunneling: isTcpTunneling,
-          isRDP: isRDP,
-          isTerminal: isTerminal,
-          isTerminalRunAsAdmin: isTerminalRunAsAdmin,
-          loginMethod: 'request-approval',
-        );
-
-    return MenuEntrySubMenu<String>(
-      text: translate('Request approval'),
-      dismissParentOnCanceled: true,
-      arrowScale: 1.0,
-      padding: menuPadding,
-      entries: [
-        action('Connect'),
-        action('Transfer file', isFileTransfer: true),
-        if (!isViewCameraMenuHidden()) action('View camera', isViewCamera: true),
-        if (!isTerminalMenuHidden()) action('Terminal', isTerminal: true),
-        if (peer.platform == kPeerPlatformWindows && !isTerminalMenuHidden())
-          action('Terminal (Run as administrator)', isTerminalRunAsAdmin: true),
-        if (isDesktop &&
-            peer.platform != kPeerPlatformAndroid &&
-            !isTcpTunnelingMenuHidden())
-          action('TCP tunneling', isTcpTunneling: true),
-        if (isWindows &&
-            peer.platform == kPeerPlatformWindows &&
-            !isTcpTunnelingMenuHidden())
-          action('RDP', isRDP: true),
-      ],
-    );
-  }
-
-  @protected
-  MenuEntryBase<String> _connectAction(BuildContext context) {
-    return _connectCommonAction(
-      context,
-      peer.alias.isEmpty
-          ? translate('Connect')
-          : '${translate('Connect')} ${peer.id}',
-    );
-  }
-
-  @protected
-  MenuEntryBase<String> _transferFileAction(BuildContext context) {
-    return _connectCommonAction(
-      context,
-      translate('Transfer file'),
-      isFileTransfer: true,
-    );
-  }
-
-  @protected
-  MenuEntryBase<String> _viewCameraAction(BuildContext context) {
-    return _connectCommonAction(
-      context,
-      translate('View camera'),
-      isViewCamera: true,
-    );
-  }
-
-  @protected
-  MenuEntryBase<String> _terminalAction(BuildContext context) {
-    return _connectCommonAction(
-      context,
-      '${translate('Terminal')} (beta)',
-      isTerminal: true,
-    );
-  }
-
-  @protected
-  MenuEntryBase<String> _terminalRunAsAdminAction(BuildContext context) {
-    return _connectCommonAction(
-      context,
-      '${translate('Terminal (Run as administrator)')} (beta)',
-      isTerminalRunAsAdmin: true,
-    );
-  }
-
-  @protected
-  MenuEntryBase<String> _tcpTunnelingAction(BuildContext context) {
-    return _connectCommonAction(
-      context,
-      translate('TCP tunneling'),
-      isTcpTunneling: true,
-    );
   }
 
   @protected
@@ -758,10 +661,7 @@ abstract class BasePeerCard extends StatelessWidget {
           height: CustomPopupMenuTheme.height,
           child: Row(
             children: [
-              Text(
-                translate('RDP'),
-                style: style,
-              ),
+              Expanded(child: connectionMenuLabel(ConnType.rdp)),
               Expanded(
                   child: Align(
                 alignment: Alignment.centerRight,
@@ -795,10 +695,9 @@ abstract class BasePeerCard extends StatelessWidget {
   @protected
   MenuEntryBase<String> _wolAction(String id) {
     return MenuEntryButton<String>(
-      childBuilder: (TextStyle? style) => Text(
-        translate('WOL'),
-        style: style,
-      ),
+      childBuilder: (style) => capyMenuLabel(
+          Icons.power_settings_new_rounded, translate('WOL'),
+          style: style),
       proc: () {
         bind.mainWol(id: id);
       },
@@ -811,10 +710,9 @@ abstract class BasePeerCard extends StatelessWidget {
   @protected
   MenuEntryBase<String> _createShortCutAction(String id) {
     return MenuEntryButton<String>(
-      childBuilder: (TextStyle? style) => Text(
-        translate('Create desktop shortcut'),
-        style: style,
-      ),
+      childBuilder: (style) => capyMenuLabel(
+          Icons.shortcut_rounded, translate('Create desktop shortcut'),
+          style: style),
       proc: () {
         bind.mainCreateShortcut(id: id);
         showToast(translate('Successful'));
@@ -881,10 +779,8 @@ abstract class BasePeerCard extends StatelessWidget {
   @protected
   MenuEntryBase<String> _renameAction(String id) {
     return MenuEntryButton<String>(
-      childBuilder: (TextStyle? style) => Text(
-        translate('Rename'),
-        style: style,
-      ),
+      childBuilder: (style) =>
+          capyMenuLabel(Icons.edit_outlined, translate('Rename'), style: style),
       proc: () async {
         final oldName =
             tab == PeerTabIndex.group ? peer.alias : await _getAlias(id);
@@ -914,22 +810,25 @@ abstract class BasePeerCard extends StatelessWidget {
   @protected
   MenuEntryBase<String> _removeAction(String id) {
     return MenuEntryButton<String>(
-      childBuilder: (TextStyle? style) => Row(
-        children: [
-          Text(
-            translate('Delete'),
-            style: style?.copyWith(color: Colors.red),
-          ),
-          Expanded(
-              child: Align(
-            alignment: Alignment.centerRight,
-            child: Transform.scale(
-              scale: 0.8,
-              child: Icon(Icons.delete_forever, color: Colors.red),
+      childBuilder: (TextStyle? style) => isDesktop
+          ? capyMenuLabel(Icons.delete_outline_rounded, translate('Delete'),
+              danger: true)
+          : Row(
+              children: [
+                Text(
+                  translate('Delete'),
+                  style: style?.copyWith(color: Colors.red),
+                ),
+                Expanded(
+                    child: Align(
+                  alignment: Alignment.centerRight,
+                  child: Transform.scale(
+                    scale: 0.8,
+                    child: Icon(Icons.delete_forever, color: Colors.red),
+                  ),
+                ).marginOnly(right: 4)),
+              ],
             ),
-          ).marginOnly(right: 4)),
-        ],
-      ),
       proc: () {
         onSubmit() async {
           switch (tab) {
@@ -970,10 +869,9 @@ abstract class BasePeerCard extends StatelessWidget {
   @protected
   MenuEntryBase<String> _unrememberPasswordAction(String id) {
     return MenuEntryButton<String>(
-      childBuilder: (TextStyle? style) => Text(
-        translate('Forget Password'),
-        style: style,
-      ),
+      childBuilder: (style) => capyMenuLabel(
+          Icons.key_off_outlined, translate('Forget Password'),
+          style: style),
       proc: () async {
         final [api, token] = await bind.mainAccountRequestContext();
         try {
@@ -1004,22 +902,25 @@ abstract class BasePeerCard extends StatelessWidget {
   @protected
   MenuEntryBase<String> _addFavAction(String id) {
     return MenuEntryButton<String>(
-      childBuilder: (TextStyle? style) => Row(
-        children: [
-          Text(
-            translate('Add to Favorites'),
-            style: style,
-          ),
-          Expanded(
-              child: Align(
-            alignment: Alignment.centerRight,
-            child: Transform.scale(
-              scale: 0.8,
-              child: Icon(Icons.star_outline),
+      childBuilder: (TextStyle? style) => isDesktop
+          ? capyMenuLabel(
+              Icons.star_outline_rounded, translate('Add to Favorites'))
+          : Row(
+              children: [
+                Text(
+                  translate('Add to Favorites'),
+                  style: style,
+                ),
+                Expanded(
+                    child: Align(
+                  alignment: Alignment.centerRight,
+                  child: Transform.scale(
+                    scale: 0.8,
+                    child: Icon(Icons.star_outline),
+                  ),
+                ).marginOnly(right: 4)),
+              ],
             ),
-          ).marginOnly(right: 4)),
-        ],
-      ),
       proc: () {
         () async {
           final favs = (await bind.mainGetFav()).toList();
@@ -1039,22 +940,25 @@ abstract class BasePeerCard extends StatelessWidget {
   MenuEntryBase<String> _rmFavAction(
       String id, Future<void> Function() reloadFunc) {
     return MenuEntryButton<String>(
-      childBuilder: (TextStyle? style) => Row(
-        children: [
-          Text(
-            translate('Remove from Favorites'),
-            style: style,
-          ),
-          Expanded(
-              child: Align(
-            alignment: Alignment.centerRight,
-            child: Transform.scale(
-              scale: 0.8,
-              child: Icon(Icons.star),
+      childBuilder: (TextStyle? style) => isDesktop
+          ? capyMenuLabel(
+              Icons.star_rounded, translate('Remove from Favorites'))
+          : Row(
+              children: [
+                Text(
+                  translate('Remove from Favorites'),
+                  style: style,
+                ),
+                Expanded(
+                    child: Align(
+                  alignment: Alignment.centerRight,
+                  child: Transform.scale(
+                    scale: 0.8,
+                    child: Icon(Icons.star),
+                  ),
+                ).marginOnly(right: 4)),
+              ],
             ),
-          ).marginOnly(right: 4)),
-        ],
-      ),
       proc: () {
         () async {
           final favs = (await bind.mainGetFav()).toList();
@@ -1073,15 +977,10 @@ abstract class BasePeerCard extends StatelessWidget {
   @protected
   MenuEntryBase<String> _addToAb(Peer peer) {
     return MenuEntryButton<String>(
-      childBuilder: (TextStyle? style) => Text(
-        translate('Add to address book'),
-        style: style,
-      ),
-      proc: () {
-        () async {
-          addPeersToAbDialog([Peer.copy(peer)]);
-        }();
-      },
+      childBuilder: (style) => capyMenuLabel(
+          Icons.library_add_outlined, translate('Add to address book'),
+          style: style),
+      proc: () => addPeersToAb([peer]),
       padding: menuPadding,
       dismissOnClicked: true,
     );
@@ -1126,7 +1025,7 @@ class RecentPeerCard extends BasePeerCard {
       menuItems.add(_rmFavAction(peer.id, () async {}));
     }
 
-    if (gFFI.userModel.email.isNotEmpty) {
+    if (gFFI.abModel.hasAddressBook) {
       menuItems.add(_addToAb(peer));
     }
 
@@ -1166,7 +1065,7 @@ class FavoritePeerCard extends BasePeerCard {
       await bind.mainLoadFavPeers();
     }));
 
-    if (gFFI.userModel.email.isNotEmpty) {
+    if (gFFI.abModel.hasAddressBook) {
       menuItems.add(_addToAb(peer));
     }
 
@@ -1206,7 +1105,7 @@ class DiscoveredPeerCard extends BasePeerCard {
       menuItems.add(_rmFavAction(peer.id, () async {}));
     }
 
-    if (gFFI.userModel.email.isNotEmpty) {
+    if (gFFI.abModel.hasAddressBook) {
       menuItems.add(_addToAb(peer));
     }
 
@@ -1236,30 +1135,17 @@ class AddressBookPeerCard extends BasePeerCard {
     if (isWindows) {
       menuItems.add(_createShortCutAction(peer.id));
     }
-    if (gFFI.abModel.current.canWrite()) {
+    if (gFFI.abModel.hasAddressBook) {
       if (isMobile || isDesktop || isWebDesktop) {
         menuItems.add(_renameAction(peer.id));
       }
-      if (gFFI.abModel.current.isPersonal() && peer.hash.isNotEmpty) {
+      if (peer.hash.isNotEmpty) {
         menuItems.add(_unrememberPasswordAction(peer.id));
-      }
-      if (!gFFI.abModel.current.isPersonal()) {
-        menuItems.add(_changeSharedAbPassword());
       }
       if (gFFI.abModel.currentAbTags.isNotEmpty) {
         menuItems.add(_editTagAction(peer.id));
       }
       menuItems.add(_editNoteAction(peer.id));
-    }
-    final addressbooks = gFFI.abModel.addressBooksCanWrite();
-    if (gFFI.peerTabModel.currentTab == PeerTabIndex.ab.index) {
-      addressbooks.remove(gFFI.abModel.currentName.value);
-    }
-    if (addressbooks.isNotEmpty) {
-      menuItems.add(_addToAb(peer));
-    }
-    menuItems.add(_existIn());
-    if (gFFI.abModel.current.canWrite()) {
       menuItems.add(MenuEntryDivider());
       menuItems.add(_removeAction(peer.id));
     }
@@ -1275,10 +1161,9 @@ class AddressBookPeerCard extends BasePeerCard {
   @protected
   MenuEntryBase<String> _editTagAction(String id) {
     return MenuEntryButton<String>(
-      childBuilder: (TextStyle? style) => Text(
-        translate('Edit Tag'),
-        style: style,
-      ),
+      childBuilder: (style) => capyMenuLabel(
+          Icons.sell_outlined, translate('Edit Tag'),
+          style: style),
       proc: () {
         editAbTagDialog(gFFI.abModel.getPeerTags(id), (selectedTag) async {
           await gFFI.abModel.changeTagForPeers([id], selectedTag);
@@ -1292,10 +1177,9 @@ class AddressBookPeerCard extends BasePeerCard {
   @protected
   MenuEntryBase<String> _editNoteAction(String id) {
     return MenuEntryButton<String>(
-      childBuilder: (TextStyle? style) => Text(
-        translate('Edit note'),
-        style: style,
-      ),
+      childBuilder: (style) => capyMenuLabel(
+          Icons.notes_rounded, translate('Edit note'),
+          style: style),
       proc: () {
         editAbPeerNoteDialog(id);
       },
@@ -1308,53 +1192,6 @@ class AddressBookPeerCard extends BasePeerCard {
   @override
   Future<String> _getAlias(String id) async =>
       gFFI.abModel.find(id)?.alias ?? '';
-
-  MenuEntryBase<String> _changeSharedAbPassword() {
-    return MenuEntryButton<String>(
-      childBuilder: (TextStyle? style) => Text(
-        translate(
-            peer.password.isEmpty ? 'Set shared password' : 'Change Password'),
-        style: style,
-      ),
-      proc: () {
-        setSharedAbPasswordDialog(gFFI.abModel.currentName.value, peer);
-      },
-      padding: super.menuPadding,
-      dismissOnClicked: true,
-    );
-  }
-
-  MenuEntryBase<String> _existIn() {
-    final names = gFFI.abModel.idExistIn(peer.id);
-    final text = names.join(', ');
-    return MenuEntryButton<String>(
-      childBuilder: (TextStyle? style) => Text(
-        translate('Exist in'),
-        style: style,
-      ),
-      proc: () {
-        gFFI.dialogManager.show((setState, close, context) {
-          return CustomAlertDialog(
-            title: Text(translate('Exist in')),
-            content: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [Text(text)]),
-            actions: [
-              dialogButton(
-                "OK",
-                icon: Icon(Icons.done_rounded),
-                onPressed: close,
-              ),
-            ],
-            onSubmit: close,
-            onCancel: close,
-          );
-        });
-      },
-      padding: super.menuPadding,
-      dismissOnClicked: true,
-    );
-  }
 }
 
 class MyGroupPeerCard extends BasePeerCard {
@@ -1369,7 +1206,7 @@ class MyGroupPeerCard extends BasePeerCard {
   Future<List<MenuEntryBase<String>>> _buildMenuItems(
       BuildContext context) async {
     final menuItems = await _buildConnectionMenuItems(context);
-    if (isWindows || gFFI.userModel.email.isNotEmpty) {
+    if (isWindows || peer.aliasRowId != null || gFFI.abModel.hasAddressBook) {
       menuItems.add(MenuEntryDivider());
     }
     if (isWindows) {
@@ -1378,7 +1215,7 @@ class MyGroupPeerCard extends BasePeerCard {
     if (peer.aliasRowId != null) {
       menuItems.add(_renameAction(peer.id));
     }
-    if (gFFI.userModel.email.isNotEmpty) {
+    if (gFFI.abModel.hasAddressBook) {
       menuItems.add(_addToAb(peer));
     }
     return menuItems;
@@ -1399,6 +1236,23 @@ void _rdpDialog(String id) async {
       text: await bind.mainGetPeerOption(id: id, key: 'rdp_password'));
   RxBool secure = true.obs;
 
+  Widget field(String name, TextField input) {
+    final child = input.workaroundFreezeLinuxMint();
+    if (!isDesktop) return child;
+    return Padding(
+      padding: EdgeInsets.only(top: name == 'Port' ? 0 : 14),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        SizedBox(
+            width: 100,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 8, right: 12),
+              child: Text(translate(name)),
+            )),
+        Expanded(child: child),
+      ]),
+    );
+  }
+
   gFFI.dialogManager.show((setState, close, context) {
     submit() async {
       String port = portController.text.trim();
@@ -1413,93 +1267,47 @@ void _rdpDialog(String id) async {
       close();
     }
 
-    return CustomAlertDialog(
-      title: Text(translate('RDP Settings')),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(minWidth: 500),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                isDesktop
-                    ? ConstrainedBox(
-                        constraints: const BoxConstraints(minWidth: 140),
-                        child: Text(
-                          "${translate('Port')}:",
-                          textAlign: TextAlign.right,
-                        ).marginOnly(right: 10))
-                    : SizedBox.shrink(),
-                Expanded(
-                  child: TextField(
-                    inputFormatters: [
-                      FilteringTextInputFormatter.allow(RegExp(
-                          r'^([0-9]|[1-9]\d|[1-9]\d{2}|[1-9]\d{3}|[1-5]\d{4}|6[0-4]\d{3}|65[0-4]\d{2}|655[0-2]\d|6553[0-5])$'))
-                    ],
-                    decoration: InputDecoration(
-                        labelText: isDesktop ? null : translate('Port'),
-                        hintText: '3389'),
-                    controller: portController,
-                    autofocus: true,
-                  ).workaroundFreezeLinuxMint(),
-                ),
-              ],
-            ).marginOnly(bottom: isDesktop ? 8 : 0),
-            Obx(() => Row(
-                  children: [
-                    stateGlobal.isPortrait.isFalse
-                        ? ConstrainedBox(
-                            constraints: const BoxConstraints(minWidth: 140),
-                            child: Text(
-                              "${translate('Username')}:",
-                              textAlign: TextAlign.right,
-                            ).marginOnly(right: 10))
-                        : SizedBox.shrink(),
-                    Expanded(
-                      child: TextField(
-                        decoration: InputDecoration(
-                            labelText:
-                                isDesktop ? null : translate('Username')),
-                        controller: userController,
-                      ).workaroundFreezeLinuxMint(),
-                    ),
-                  ],
-                ).marginOnly(bottom: stateGlobal.isPortrait.isFalse ? 8 : 0)),
-            Obx(() => Row(
-                  children: [
-                    stateGlobal.isPortrait.isFalse
-                        ? ConstrainedBox(
-                            constraints: const BoxConstraints(minWidth: 140),
-                            child: Text(
-                              "${translate('Password')}:",
-                              textAlign: TextAlign.right,
-                            ).marginOnly(right: 10))
-                        : SizedBox.shrink(),
-                    Expanded(
-                      child: Obx(() => TextField(
-                            obscureText: secure.value,
-                            maxLength: maxLength,
-                            decoration: InputDecoration(
-                                labelText:
-                                    isDesktop ? null : translate('Password'),
-                                suffixIcon: IconButton(
-                                    onPressed: () =>
-                                        secure.value = !secure.value,
-                                    icon: Icon(secure.value
-                                        ? Icons.visibility_off
-                                        : Icons.visibility))),
-                            controller: passwordController,
-                          ).workaroundFreezeLinuxMint()),
-                    ),
-                  ],
-                ))
-          ],
-        ),
+    return PeerDialog(
+      title: translate('RDP Settings'),
+      content: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          field(
+              'Port',
+              TextField(
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(RegExp(
+                      r'^([0-9]|[1-9]\d|[1-9]\d{2}|[1-9]\d{3}|[1-5]\d{4}|6[0-4]\d{3}|65[0-4]\d{2}|655[0-2]\d|6553[0-5])$'))
+                ],
+                decoration: InputDecoration(
+                    labelText: isDesktop ? null : translate('Port'),
+                    hintText: '3389'),
+                controller: portController,
+                autofocus: true,
+              )),
+          field(
+              'Username',
+              TextField(
+                decoration: InputDecoration(
+                    labelText: isDesktop ? null : translate('Username')),
+                controller: userController,
+              )),
+          Obx(() => field(
+              'Password',
+              TextField(
+                obscureText: secure.value,
+                maxLength: maxLength,
+                decoration: InputDecoration(
+                    labelText: isDesktop ? null : translate('Password'),
+                    suffixIcon: IconButton(
+                        onPressed: () => secure.value = !secure.value,
+                        icon: Icon(secure.value
+                            ? Icons.visibility_off
+                            : Icons.visibility))),
+                controller: passwordController,
+              ))),
+        ],
       ),
-      actions: [
-        dialogButton("Cancel", onPressed: close, isOutline: true),
-        dialogButton("OK", onPressed: submit),
-      ],
       onSubmit: submit,
       onCancel: close,
     );
@@ -1517,30 +1325,35 @@ Widget getOnline(double rightPadding, bool online) {
 }
 
 Widget build_more(BuildContext context,
-    {bool invert = false, VoidCallback? onTap}) {
+    {bool invert = false, bool horizontal = false, VoidCallback? onTap}) {
   final RxBool hover = false.obs;
   final button = InkWell(
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(horizontal ? 4 : 14),
       onTap: onTap ?? () {},
       onHover: (value) => hover.value = value,
-      child: Obx(() => CircleAvatar(
-          radius: 14,
-          backgroundColor: hover.value
-              ? (invert
-                  ? Theme.of(context).colorScheme.background
-                  : Theme.of(context).scaffoldBackgroundColor)
-              : (invert
-                  ? Theme.of(context).scaffoldBackgroundColor
-                  : Theme.of(context).colorScheme.background),
-          child: Icon(Icons.more_vert,
-              size: 18,
-              color: hover.value
-                  ? Theme.of(context).textTheme.titleLarge?.color
-                  : Theme.of(context)
-                      .textTheme
-                      .titleLarge
-                      ?.color
-                      ?.withOpacity(0.5)))));
+      child: horizontal
+          ? const Padding(
+              padding: EdgeInsets.all(6),
+              child: Icon(Icons.more_horiz),
+            )
+          : Obx(() => CircleAvatar(
+              radius: 14,
+              backgroundColor: hover.value
+                  ? (invert
+                      ? Theme.of(context).colorScheme.background
+                      : Theme.of(context).scaffoldBackgroundColor)
+                  : (invert
+                      ? Theme.of(context).scaffoldBackgroundColor
+                      : Theme.of(context).colorScheme.background),
+              child: Icon(Icons.more_vert,
+                  size: 18,
+                  color: hover.value
+                      ? Theme.of(context).textTheme.titleLarge?.color
+                      : Theme.of(context)
+                          .textTheme
+                          .titleLarge
+                          ?.color
+                          ?.withOpacity(0.5)))));
   if (onTap == null) return button;
   // Serial taps preserve cancellation without waiting for the card's double tap.
   return RawGestureDetector(
@@ -1601,8 +1414,6 @@ void connectInPeerTab(BuildContext context, Peer peer, PeerTabIndex tab,
     bool isRDP = false,
     bool isTerminal = false,
     String loginMethod = ''}) async {
-  final sharedPassword =
-      tab == PeerTabIndex.ab ? gFFI.abModel.sharedPasswordForPeer(peer) : null;
   if (tab == PeerTabIndex.ab) {
     // If recent peer's alias is empty, set it to ab's alias
     // Because the platform is not set, it may not take effect, but it is more important not to display if the connection is not successful
@@ -1616,8 +1427,6 @@ void connectInPeerTab(BuildContext context, Peer peer, PeerTabIndex tab,
   }
   connect(context, peer.id,
       loginMethod: loginMethod,
-      password: sharedPassword ?? '',
-      isSharedPassword: sharedPassword != null,
       isFileTransfer: isFileTransfer,
       isTerminal: isTerminal,
       isViewCamera: isViewCamera,

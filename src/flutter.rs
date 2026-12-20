@@ -226,7 +226,7 @@ pub unsafe extern "C" fn free_c_args(ptr: *mut *mut c_char, len: c_int) {
 #[cfg(windows)]
 #[no_mangle]
 pub unsafe extern "C" fn get_capylink_app_name(buffer: *mut u16, length: i32) -> i32 {
-    let name = crate::platform::wide_string(&crate::get_app_name());
+    let name = crate::platform::wide_string(&crate::lang::app_display_name());
     if length > name.len() as i32 {
         std::ptr::copy_nonoverlapping(name.as_ptr(), buffer, name.len());
         return 0;
@@ -709,6 +709,18 @@ impl InvokeUiSession for FlutterHandler {
 
     fn set_permission(&self, name: &str, value: bool) {
         self.push_event("permission", &[(name, &value.to_string())], &[]);
+    }
+
+    fn port_forward_status(&self, port: i32, state: &str, detail: &str) {
+        self.push_event(
+            "port_forward_status",
+            &[
+                ("port", port.to_string().as_str()),
+                ("state", state),
+                ("detail", detail),
+            ],
+            &[],
+        );
     }
 
     // unused in flutter
@@ -1351,19 +1363,14 @@ pub fn session_add(
         bail!("same session id is found");
     }
 
+    // Keep the upstream bridge signature, but never treat a shared payload as a preset.
+    if is_shared_password {
+        bail!("Shared address book passwords are not supported");
+    }
     LocalConfig::set_remote_id(&id);
 
-    let mut preset_password = password.clone();
-    let shared_password = if is_shared_password {
-        // To achieve a flexible password application order, we don't treat shared password as a preset password.
-        preset_password = Default::default();
-        Some(password)
-    } else {
-        None
-    };
-
     let session: Session<FlutterHandler> = Session {
-        password: preset_password,
+        password,
         server_keyboard_enabled: Arc::new(RwLock::new(true)),
         server_file_transfer_enabled: Arc::new(RwLock::new(true)),
         server_clipboard_enabled: Arc::new(RwLock::new(true)),
@@ -1385,7 +1392,6 @@ pub fn session_add(
         switch_uuid,
         force_relay,
         get_adapter_luid(),
-        shared_password,
         conn_token,
         login_method,
     );
@@ -2465,7 +2471,7 @@ pub mod sessions {
             ] {
                 let session = FlutterSession::default();
                 let mut lc = session.lc.write().unwrap();
-                lc.initialize(id.into(), kind, None, false, None, None, None, "");
+                lc.initialize(id.into(), kind, None, false, None, None, "");
                 drop(lc);
                 let (tx, rx) = mpsc::unbounded_channel();
                 *session.sender.write().unwrap() = Some(tx);

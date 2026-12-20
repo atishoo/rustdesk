@@ -13,8 +13,7 @@ import 'package:flutter_hbb/models/state_model.dart';
 import 'package:flutter_hbb/desktop/pages/view_camera_page.dart';
 import 'package:flutter_hbb/desktop/widgets/remote_toolbar.dart';
 import 'package:flutter_hbb/desktop/widgets/tabbar_widget.dart';
-import 'package:flutter_hbb/desktop/widgets/material_mod_popup_menu.dart'
-    as mod_menu;
+import '../capylink_ui/menu.dart';
 import 'package:flutter_hbb/desktop/widgets/popup_menu.dart';
 import 'package:flutter_hbb/utils/multi_window_manager.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -22,13 +21,6 @@ import 'package:get/get.dart';
 import 'package:bot_toast/bot_toast.dart';
 
 import '../../models/platform_model.dart';
-
-class _MenuTheme {
-  static const Color blueColor = MyTheme.button;
-  // kMinInteractiveDimension
-  static const double height = 20.0;
-  static const double dividerHeight = 12.0;
-}
 
 class ViewCameraTabPage extends StatefulWidget {
   final Map<String, dynamic> params;
@@ -43,8 +35,8 @@ class _ViewCameraTabPageState extends State<ViewCameraTabPage> {
   final tabController =
       Get.put(DesktopTabController(tabType: DesktopTabType.viewCamera));
   final contentKey = UniqueKey();
-  static const IconData selectedIcon = Icons.desktop_windows_sharp;
-  static const IconData unselectedIcon = Icons.desktop_windows_outlined;
+  static const IconData selectedIcon = Icons.videocam_rounded;
+  static const IconData unselectedIcon = Icons.videocam_outlined;
 
   String? peerId;
   bool _isScreenRectSet = false;
@@ -132,7 +124,7 @@ class _ViewCameraTabPageState extends State<ViewCameraTabPage> {
   @override
   Widget build(BuildContext context) {
     final child = Scaffold(
-      backgroundColor: Theme.of(context).colorScheme.background,
+      backgroundColor: Theme.of(context).colorScheme.surface,
       body: DesktopTab(
         controller: tabController,
         onWindowCloseButton: handleWindowCloseButton,
@@ -237,67 +229,52 @@ class _ViewCameraTabPageState extends State<ViewCameraTabPage> {
             ));
   }
 
-  // Note: Some dup code to ../widgets/remote_toolbar
   Widget _tabMenuBuilder(String key, CancelFunc cancelFunc) {
-    final List<MenuEntryBase<String>> menu = [];
-    const EdgeInsets padding = EdgeInsets.only(left: 8.0, right: 5.0);
-    final viewCameraPage = tabController.state.value.tabs
+    final page = tabController.state.value.tabs
         .firstWhere((tab) => tab.key == key)
         .page as ViewCameraPage;
-    final ffi = viewCameraPage.ffi;
-    final sessionId = ffi.sessionId;
-    final toolbarState = viewCameraPage.toolbarState;
-    menu.addAll([
+    final sessionId = page.ffi.sessionId;
+    final toolbar = page.toolbarState;
+    return CapyLinkMenu(context, width: 252).attached([
       MenuEntryButton<String>(
-        childBuilder: (TextStyle? style) => Obx(() => Text(
-              translate(
-                  toolbarState.hide.isTrue ? 'Show Toolbar' : 'Hide Toolbar'),
-              style: style,
-            )),
-        proc: () {
-          toolbarState.switchHide(sessionId);
-          cancelFunc();
-        },
-        padding: padding,
-      ),
-    ]);
-
-    if (tabController.state.value.tabs.length > 1) {
-      final splitAction = MenuEntryButton<String>(
-        childBuilder: (TextStyle? style) => Text(
-          translate('Move tab to new window'),
-          style: style,
+        childBuilder: (_) => capyMenuLabel(
+          toolbar.hide.isTrue
+              ? Icons.visibility_outlined
+              : Icons.visibility_off_outlined,
+          translate(toolbar.hide.isTrue ? 'Show Toolbar' : 'Hide Toolbar'),
         ),
-        proc: () async {
-          await DesktopMultiWindow.invokeMethod(
-              kMainWindowId,
-              kWindowEventMoveTabToNewWindow,
-              '${windowId()},$key,$sessionId,ViewCamera');
+        proc: () {
           cancelFunc();
+          toolbar.switchHide(sessionId);
         },
-        padding: padding,
-      );
-      menu.insert(1, splitAction);
-    }
-
-    menu.addAll([
+      ),
+      if (tabController.state.value.tabs.length > 1)
+        MenuEntryButton<String>(
+          childBuilder: (_) => capyMenuLabel(
+              Icons.open_in_new_rounded, translate('Move tab to new window')),
+          proc: () async {
+            cancelFunc();
+            await DesktopMultiWindow.invokeMethod(
+                kMainWindowId,
+                kWindowEventMoveTabToNewWindow,
+                '${windowId()},$key,$sessionId,ViewCamera');
+          },
+        ),
+      MenuEntryButton<String>(
+        childBuilder: (_) => capyMenuLabel(
+            Icons.fingerprint_rounded, translate('Copy Fingerprint')),
+        proc: () {
+          cancelFunc();
+          onCopyFingerprint(FingerprintState.find(key).value);
+        },
+      ),
       MenuEntryDivider<String>(),
       MenuEntryButton<String>(
-        childBuilder: (TextStyle? style) => Text(
-          translate('Copy Fingerprint'),
-          style: style,
-        ),
-        proc: () => onCopyFingerprint(FingerprintState.find(key).value),
-        padding: padding,
-        dismissOnClicked: true,
-        dismissCallback: cancelFunc,
-      ),
-      MenuEntryButton<String>(
-        childBuilder: (TextStyle? style) => Text(
-          translate('Close'),
-          style: style,
-        ),
+        childBuilder: (_) => capyMenuLabel(
+            Icons.close_rounded, translate('Close'),
+            danger: true),
         proc: () async {
+          cancelFunc();
           if (await desktopTryShowTabAuditDialogCloseCancelled(
             id: key,
             tabController: tabController,
@@ -305,24 +282,9 @@ class _ViewCameraTabPageState extends State<ViewCameraTabPage> {
             return;
           }
           tabController.closeBy(key);
-          cancelFunc();
         },
-        padding: padding,
-      )
+      ),
     ]);
-
-    return mod_menu.PopupMenu<String>(
-      items: menu
-          .map((entry) => entry.build(
-              context,
-              const MenuConfig(
-                commonColor: _MenuTheme.blueColor,
-                height: _MenuTheme.height,
-                dividerHeight: _MenuTheme.dividerHeight,
-              )))
-          .expand((i) => i)
-          .toList(),
-    );
   }
 
   void onRemoveId(String id) async {

@@ -168,6 +168,37 @@ void main() {
     expect(controller.selectedItems.items, isEmpty);
   });
 
+  test('canceled directory deletion is not shown as finished', () {
+    platformFFI.setBindingForTesting(_FileBinding());
+    final job = JobProgress()
+      ..type = JobType.deleteDir
+      ..state = JobState.done
+      ..err = 'cancel';
+    expect(job.display(), 'Cancel');
+  });
+
+  test('refresh keeps descending file order', () async {
+    final fetcher = FileFetcher(() => _sessionId,
+        readRemoteDirectory: (_, __, ___) async {});
+    final controller = _createController(fetcher);
+    controller.directory.value = _directory('/files');
+    controller.changeSortStyle(SortBy.name, ascending: false);
+    final refresh = controller.refresh();
+    await Future<void>.delayed(Duration.zero);
+    fetcher.tryCompleteTask(
+        jsonEncode({
+          'id': 0,
+          'path': '/files',
+          'entries': [
+            for (final name in ['a', 'b'])
+              {'name': name, 'entry_type': 4, 'size': 1, 'modified_time': 0},
+          ],
+        }),
+        'false');
+    expect(await refresh, isTrue);
+    expect(controller.directory.value.entries.map((e) => e.name), ['b', 'a']);
+  });
+
   test('the Windows drive list keeps its drives under every sort', () {
     for (final sort in SortBy.values) {
       final directory = FileDirectory()
