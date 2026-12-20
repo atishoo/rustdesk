@@ -118,14 +118,11 @@ Widget capyLinkDialogTitle(
       const SizedBox(width: 8),
     ],
     Expanded(child: Text(title)),
-    IconButton(
+    capyIconButton(
       tooltip: translate('Close'),
       onPressed: cancel,
-      icon: const Icon(Icons.close_rounded, size: 19),
+      icon: Icons.close_rounded,
       color: palette.dark ? Colors.white70 : Colors.black54,
-      splashRadius: 16,
-      padding: EdgeInsets.zero,
-      constraints: const BoxConstraints.tightFor(width: 32, height: 32),
     ),
   ]);
 }
@@ -209,24 +206,24 @@ extension CapyLinkDialogStyle on AlertDialog {
       visualDensity: VisualDensity.standard,
       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
       outlinedButtonTheme: OutlinedButtonThemeData(
-        style: OutlinedButton.styleFrom(
+        style: MyTheme.desktopButtonStyle.merge(OutlinedButton.styleFrom(
           foregroundColor: foreground,
           backgroundColor: dark ? Colors.white12 : const Color(0xfff0f1f3),
           side: BorderSide.none,
           shape: shape,
           padding: padding,
           minimumSize: size,
-        ),
+        )),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
-        style: ElevatedButton.styleFrom(
+        style: MyTheme.desktopButtonStyle.merge(ElevatedButton.styleFrom(
           backgroundColor: MyTheme.accent,
           foregroundColor: Colors.white,
           elevation: 0,
           shape: shape,
           padding: padding,
           minimumSize: size,
-        ),
+        )),
       ),
       dataTableTheme: base.dataTableTheme.copyWith(
         headingRowColor: WidgetStatePropertyAll(

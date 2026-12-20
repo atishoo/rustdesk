@@ -10,6 +10,26 @@ import '../widgets/tabbar_widget.dart';
 const capyButtonRadius = 4.0;
 const capyButtonCorners = BorderRadius.all(Radius.circular(capyButtonRadius));
 
+IconButton capyIconButton({
+  required String tooltip,
+  required IconData icon,
+  required VoidCallback? onPressed,
+  Color? color,
+}) =>
+    IconButton(
+      tooltip: tooltip,
+      onPressed: onPressed,
+      mouseCursor: WidgetStateMouseCursor.clickable,
+      icon: Icon(icon),
+      color: color,
+      iconSize: 18,
+      padding: EdgeInsets.zero,
+      visualDensity: VisualDensity.standard,
+      constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+      hoverColor: MyTheme.accent.withAlpha(24),
+      splashRadius: 15,
+    );
+
 double localPaneWidth(BuildContext context, double width) {
   final limit = (MediaQuery.sizeOf(context).height * .5).clamp(246.0, 440.0);
   return (width * .353).clamp(228.0, limit);
@@ -130,8 +150,7 @@ class CapyLinkWindow extends StatelessWidget {
               autofocus: true,
               child: Column(children: [
                 SizedBox(
-                  height:
-                      home && incomingOnly ? kDesktopRemoteTabBarHeight : 40,
+                  height: home && incomingOnly ? kDesktopTabBarHeight : 40,
                   child: Row(children: [
                     if (isMacOS) const SizedBox(width: 78),
                     if (!home)
@@ -161,16 +180,13 @@ class CapyLinkWindow extends StatelessWidget {
                     Expanded(child: dragRegion(const SizedBox.expand())),
                     // The settings page filters restricted sections itself.
                     if (home)
-                      IconButton(
+                      capyIconButton(
                         tooltip: translate('Settings'),
-                        iconSize: 21,
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints.tightFor(width: 36),
                         onPressed: () {
                           FocusManager.instance.primaryFocus?.unfocus();
                           openSettings();
                         },
-                        icon: const Icon(Icons.settings_outlined),
+                        icon: Icons.settings_outlined,
                       ),
                     actions,
                   ]),

@@ -699,6 +699,7 @@ class _CmControlPanel extends StatelessWidget {
       decoration: BoxDecoration(
           color: color, borderRadius: capyButtonCorners, border: border),
       child: InkWell(
+        mouseCursor: SystemMouseCursors.click,
         borderRadius: capyButtonCorners,
         onTap: main ? onClick : () => checkClickTime(client.id, onClick),
         child: Row(

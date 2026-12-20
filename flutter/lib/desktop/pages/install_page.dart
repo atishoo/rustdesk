@@ -201,6 +201,8 @@ class _InstallPageBodyState extends State<_InstallPageBody>
                         readOnly: true,
                         style: palette.theme.textTheme.bodyMedium,
                         decoration: const InputDecoration(
+                          prefixIconConstraints:
+                              CapyLinkMenu.inputIconConstraints,
                           prefixIcon: Icon(Icons.folder_outlined, size: 18),
                         ),
                       ).workaroundFreezeLinuxMint(),

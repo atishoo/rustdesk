@@ -74,6 +74,7 @@ class CapyLinkSettingsSection extends StatelessWidget {
 
 class CapyLinkSecurityOption extends StatelessWidget {
   final String label;
+  final EdgeInsetsGeometry contentPadding;
   final IconData? icon;
   final Widget? trailing;
   final bool value;
@@ -85,6 +86,7 @@ class CapyLinkSecurityOption extends StatelessWidget {
   const CapyLinkSecurityOption({
     super.key,
     required this.label,
+    this.contentPadding = EdgeInsets.zero,
     this.icon,
     this.trailing,
     required this.value,
@@ -133,8 +135,11 @@ class CapyLinkSecurityOption extends StatelessWidget {
     return MergeSemantics(
       child: InkWell(
         borderRadius: capyButtonCorners,
+        mouseCursor: WidgetStateMouseCursor.clickable,
+        hoverColor: isDesktop ? CapyLinkMenu(context).highlight : null,
         onTap: disabled ? null : () => onChanged!(!value),
-        child: ConstrainedBox(
+        child: Container(
+          padding: contentPadding,
           constraints: const BoxConstraints(minHeight: 38),
           child: Row(children: [
             if (!isDesktop)
@@ -487,6 +492,7 @@ class CapyLinkThemeSetting extends StatelessWidget {
             ),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
+              mouseCursor: WidgetStateMouseCursor.clickable,
               onTap: onChanged == null ? null : () => onChanged!(key),
               child: Padding(
                 padding: const EdgeInsets.all(14),

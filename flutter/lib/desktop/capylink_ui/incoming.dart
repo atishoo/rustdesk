@@ -441,6 +441,7 @@ class PermissionToggle extends StatelessWidget {
     return MergeSemantics(
       child: InkWell(
         borderRadius: capyButtonCorners,
+        mouseCursor: WidgetStateMouseCursor.clickable,
         onTap: onTap,
         child: ConstrainedBox(
           constraints: BoxConstraints(minHeight: compact ? 28 : 42),

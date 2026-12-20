@@ -3,9 +3,76 @@ import 'package:xterm/xterm.dart' show Terminal, TerminalStyle, TerminalTheme;
 
 import '../../common.dart';
 import '../../common/formatter/id_formatter.dart';
+import '../../consts.dart'
+    show kCompactSessionWidth, kDesktopRemoteTabBarHeight;
 import '../../models/terminal_copy_shortcut.dart';
 import 'main_window.dart';
 import 'menu.dart';
+
+Widget sessionTitleBar(BuildContext context, Widget bar) {
+  final palette = CapyLinkMenu(context);
+  final theme = palette.theme;
+  return Theme(
+    data: theme.copyWith(
+        hoverColor: palette.dark ? Colors.white10 : const Color(0xfff2f4f7),
+        extensions: [
+          ...theme.extensions.values,
+          MyTheme.tabbar(context).copyWith(
+            selectedTabBackgroundColor: palette.highlight,
+            selectedTextColor: palette.accent,
+            selectedTabIconColor: palette.accent,
+            unSelectedTabIconColor:
+                palette.dark ? Colors.white60 : Colors.black54,
+            hoverColor: theme.hoverColor,
+          ),
+        ]),
+    child: Material(
+      color: theme.scaffoldBackgroundColor,
+      child: SizedBox(height: kDesktopRemoteTabBarHeight, child: bar),
+    ),
+  );
+}
+
+Widget sessionTab(Widget tab) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: capyButtonCorners,
+        clipBehavior: Clip.antiAlias,
+        child: tab,
+      ),
+    );
+
+Widget sessionTitleAction(
+    BuildContext context, IconData icon, String label, VoidCallback onPressed) {
+  if (MediaQuery.sizeOf(context).width < kCompactSessionWidth) {
+    return capyIconButton(
+        tooltip: translate(label), icon: icon, onPressed: onPressed);
+  }
+  final palette = CapyLinkMenu(context);
+  return Padding(
+    padding: const EdgeInsetsDirectional.only(start: 6),
+    child: TextButton.icon(
+      onPressed: onPressed,
+      style: TextButton.styleFrom(
+        foregroundColor:
+            palette.dark ? Colors.white70 : const Color(0xff525866),
+        minimumSize: const Size(0, 28),
+        visualDensity: VisualDensity.standard,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        shape: const RoundedRectangleBorder(borderRadius: capyButtonCorners),
+        textStyle: palette.theme.textTheme.bodyMedium?.copyWith(fontSize: 13),
+      ),
+      icon: Icon(icon, size: 18),
+      label: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 128),
+        child: Text(translate(label),
+            maxLines: 1, overflow: TextOverflow.ellipsis),
+      ),
+    ),
+  );
+}
 
 const terminalStyle = TerminalStyle(fontSize: 14, height: 1.25);
 const terminalTheme = TerminalTheme(

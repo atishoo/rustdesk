@@ -12,8 +12,9 @@ import 'package:flutter_hbb/models/state_model.dart';
 import 'package:flutter_hbb/desktop/pages/remote_page.dart';
 import 'package:flutter_hbb/desktop/widgets/remote_toolbar.dart';
 import 'package:flutter_hbb/desktop/widgets/tabbar_widget.dart';
-import 'package:flutter_hbb/desktop/widgets/material_mod_popup_menu.dart'
-    as mod_menu;
+import 'package:flutter_hbb/desktop/capylink_ui/main_window.dart'
+    show capyButtonCorners;
+import 'package:flutter_hbb/desktop/capylink_ui/menu.dart';
 import 'package:flutter_hbb/desktop/widgets/popup_menu.dart';
 import 'package:flutter_hbb/utils/multi_window_manager.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -22,13 +23,6 @@ import 'package:bot_toast/bot_toast.dart';
 
 import '../../common/widgets/dialog.dart';
 import '../../models/platform_model.dart';
-
-class _MenuTheme {
-  static const Color blueColor = MyTheme.button;
-  // kMinInteractiveDimension
-  static const double height = 20.0;
-  static const double dividerHeight = 12.0;
-}
 
 class ConnectionTabPage extends StatefulWidget {
   final Map<String, dynamic> params;
@@ -140,11 +134,10 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
         tail: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            _RelativeMouseModeHint(tabController: tabController),
             const AddButton(),
+            _RelativeMouseModeHint(tabController: tabController),
           ],
         ),
-        selectedBorderColor: MyTheme.accent,
         pageViewBuilder: (pageView) => pageView,
         labelGetter: DesktopTab.tablabelGetter,
         tabBuilder: (key, icon, label, themeConf) => Obx(() {
@@ -246,7 +239,6 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
   // Note: Some dup code to ../widgets/remote_toolbar
   Widget _tabMenuBuilder(String key, CancelFunc cancelFunc) {
     final List<MenuEntryBase<String>> menu = [];
-    const EdgeInsets padding = EdgeInsets.only(left: 8.0, right: 5.0);
     final remotePage = tabController.state.value.tabs
         .firstWhere((tab) => tab.key == key)
         .page as RemotePage;
@@ -257,25 +249,23 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
     final toolbarState = remotePage.toolbarState;
     menu.addAll([
       MenuEntryButton<String>(
-        childBuilder: (TextStyle? style) => Obx(() => Text(
-              translate(
-                  toolbarState.hide.isTrue ? 'Show Toolbar' : 'Hide Toolbar'),
-              style: style,
-            )),
+        childBuilder: (_) => capyMenuLabel(
+          toolbarState.hide.isTrue
+              ? Icons.visibility_outlined
+              : Icons.visibility_off_outlined,
+          translate(toolbarState.hide.isTrue ? 'Show Toolbar' : 'Hide Toolbar'),
+        ),
         proc: () {
           toolbarState.switchHide(sessionId);
           cancelFunc();
         },
-        padding: padding,
       ),
     ]);
 
     if (tabController.state.value.tabs.length > 1) {
       final splitAction = MenuEntryButton<String>(
-        childBuilder: (TextStyle? style) => Text(
-          translate('Move tab to new window'),
-          style: style,
-        ),
+        childBuilder: (_) => capyMenuLabel(
+            Icons.open_in_new_rounded, translate('Move tab to new window')),
         proc: () async {
           final expectedRendezvous = remotePage.expectedRendezvous;
           await DesktopMultiWindow.invokeMethod(
@@ -291,7 +281,6 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
                     });
           cancelFunc();
         },
-        padding: padding,
       );
       menu.insert(1, splitAction);
     }
@@ -301,24 +290,21 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
             pi.platform == kPeerPlatformWindows ||
             pi.platform == kPeerPlatformMacOS)) {
       menu.add(MenuEntryButton<String>(
-        childBuilder: (TextStyle? style) => Text(
-          translate('Restart remote device'),
-          style: style,
-        ),
-        proc: () => showRestartRemoteDevice(
-            pi, peerId ?? '', sessionId, ffi.dialogManager),
-        padding: padding,
-        dismissOnClicked: true,
-        dismissCallback: cancelFunc,
+        childBuilder: (_) => capyMenuLabel(
+            Icons.restart_alt_rounded, translate('Restart remote device')),
+        proc: () {
+          cancelFunc();
+          showRestartRemoteDevice(pi, key, sessionId, ffi.dialogManager);
+        },
       ));
     }
 
     if (perms['keyboard'] != false && !ffi.ffiModel.viewOnly) {
-      menu.add(RemoteMenuEntry.insertLock(sessionId, padding,
-          dismissFunc: cancelFunc));
+      menu.add(
+          RemoteMenuEntry.insertLock(sessionId, null, dismissFunc: cancelFunc));
 
       if (pi.platform == kPeerPlatformLinux || pi.sasEnabled) {
-        menu.add(RemoteMenuEntry.insertCtrlAltDel(sessionId, padding,
+        menu.add(RemoteMenuEntry.insertCtrlAltDel(sessionId, null,
             dismissFunc: cancelFunc));
       }
     }
@@ -326,20 +312,17 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
     menu.addAll([
       MenuEntryDivider<String>(),
       MenuEntryButton<String>(
-        childBuilder: (TextStyle? style) => Text(
-          translate('Copy Fingerprint'),
-          style: style,
-        ),
-        proc: () => onCopyFingerprint(FingerprintState.find(key).value),
-        padding: padding,
-        dismissOnClicked: true,
-        dismissCallback: cancelFunc,
+        childBuilder: (_) => capyMenuLabel(
+            Icons.fingerprint_rounded, translate('Copy Fingerprint')),
+        proc: () {
+          cancelFunc();
+          onCopyFingerprint(FingerprintState.find(key).value);
+        },
       ),
       MenuEntryButton<String>(
-        childBuilder: (TextStyle? style) => Text(
-          translate('Close'),
-          style: style,
-        ),
+        childBuilder: (_) => capyMenuLabel(
+            Icons.close_rounded, translate('Close'),
+            danger: true),
         proc: () async {
           if (await desktopTryShowTabAuditDialogCloseCancelled(
             id: key,
@@ -350,22 +333,10 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
           tabController.closeBy(key);
           cancelFunc();
         },
-        padding: padding,
       )
     ]);
 
-    return mod_menu.PopupMenu<String>(
-      items: menu
-          .map((entry) => entry.build(
-              context,
-              const MenuConfig(
-                commonColor: _MenuTheme.blueColor,
-                height: _MenuTheme.height,
-                dividerHeight: _MenuTheme.dividerHeight,
-              )))
-          .expand((i) => i)
-          .toList(),
-    );
+    return CapyLinkMenu(context, width: 252).attached(menu);
   }
 
   void onRemoveId(String id) async {
@@ -653,30 +624,28 @@ class _RelativeMouseModeHint extends StatelessWidget {
         return const SizedBox.shrink();
       }
 
+      final dark = Theme.of(context).brightness == Brightness.dark;
+      final color = dark ? const Color(0xffffb95c) : const Color(0xffad5b00);
+      final shortcut = isMacOS ? 'Cmd+G' : 'Ctrl+Alt';
+      // Longer translations need room beside the new connection button.
+      final compact = MediaQuery.sizeOf(context).width < 900;
+      final hint = translate('rel-mouse-exit-{$shortcut}-tip');
       return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        margin: const EdgeInsets.only(right: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+        margin: const EdgeInsetsDirectional.only(start: 8),
         decoration: BoxDecoration(
-          color: Colors.orange.withOpacity(0.2),
-          borderRadius: BorderRadius.circular(4),
-          border: Border.all(color: Colors.orange.withOpacity(0.5)),
+          color: const Color(0xffed7b2f).withAlpha(dark ? 40 : 24),
+          borderRadius: capyButtonCorners,
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              Icons.mouse,
-              size: 14,
-              color: Colors.orange[700],
-            ),
+            Icon(Icons.mouse_outlined, size: 16, color: color),
             const SizedBox(width: 4),
             Text(
-              translate(
-                  'rel-mouse-exit-{${isMacOS ? "Cmd+G" : "Ctrl+Alt"}}-tip'),
-              style: TextStyle(
-                fontSize: 11,
-                color: Colors.orange[700],
-              ),
+              compact ? shortcut : hint,
+              semanticsLabel: hint,
+              style: TextStyle(fontSize: 12, height: 1.5, color: color),
             ),
           ],
         ),

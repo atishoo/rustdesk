@@ -21,6 +21,7 @@ Widget fileTool(
     {bool danger = false}) {
   final palette = CapyLinkMenu(context);
   return IconButton(
+    mouseCursor: WidgetStateMouseCursor.clickable,
     tooltip: translate(label),
     icon: Icon(icon, size: 18),
     constraints: const BoxConstraints.tightFor(width: 30, height: 30),

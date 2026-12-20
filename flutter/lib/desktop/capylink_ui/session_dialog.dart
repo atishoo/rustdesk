@@ -72,14 +72,11 @@ class CapyLinkSessionDialog extends StatelessWidget {
           ],
         ])),
         if (onCancel != null && onSubmit != null)
-          IconButton(
+          capyIconButton(
             tooltip: translate('Close'),
             onPressed: onCancel,
-            icon: const Icon(Icons.close_rounded, size: 19),
+            icon: Icons.close_rounded,
             color: palette.dark ? Colors.white70 : Colors.black54,
-            splashRadius: 16,
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints.tightFor(width: 32, height: 32),
           ),
       ]),
       contentBoxConstraints: const BoxConstraints.tightFor(width: width),
@@ -176,6 +173,7 @@ Widget capyLinkSessionChoice(
   return MergeSemantics(
     child: InkWell(
       borderRadius: capyButtonCorners,
+      mouseCursor: WidgetStateMouseCursor.clickable,
       onTap: onChanged == null ? null : () => onChanged(value),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),

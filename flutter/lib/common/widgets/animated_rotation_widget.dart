@@ -43,6 +43,7 @@ class AnimatedRotationWidgetState extends State<AnimatedRotationWidget> {
           }
         },
         child: InkWell(
+            mouseCursor: SystemMouseCursors.click,
             onTap: () {
               if (mounted) setState(() => turns += 1.0);
               widget.onPressed();

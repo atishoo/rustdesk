@@ -19,6 +19,7 @@ import 'package:window_size/window_size.dart' as window_size;
 
 import '../../common.dart';
 import '../capylink_ui/detail_page.dart' show CapyLinkSwitch;
+import '../capylink_ui/menu.dart' show capyMenuLabel;
 import '../capylink_ui/toolbar.dart';
 import '../../models/model.dart';
 import '../../models/platform_model.dart';
@@ -335,10 +336,8 @@ class RemoteMenuEntry {
     DismissCallback? dismissCallback,
   }) {
     return MenuEntryButton<String>(
-      childBuilder: (TextStyle? style) => Text(
-        translate('Insert Lock'),
-        style: style,
-      ),
+      childBuilder: (_) =>
+          capyMenuLabel(Icons.lock_outline_rounded, translate('Insert Lock')),
       proc: () {
         bind.sessionLockScreen(sessionId: sessionId);
         if (dismissFunc != null) {
@@ -346,7 +345,7 @@ class RemoteMenuEntry {
         }
       },
       padding: padding,
-      dismissOnClicked: true,
+      dismissOnClicked: dismissFunc == null,
       dismissCallback: dismissCallback,
     );
   }
@@ -358,10 +357,8 @@ class RemoteMenuEntry {
     DismissCallback? dismissCallback,
   }) {
     return MenuEntryButton<String>(
-      childBuilder: (TextStyle? style) => Text(
-        translate("Insert Ctrl + Alt + Del"),
-        style: style,
-      ),
+      childBuilder: (_) => capyMenuLabel(
+          Icons.keyboard_outlined, translate('Insert Ctrl + Alt + Del')),
       proc: () {
         bind.sessionCtrlAltDel(sessionId: sessionId);
         if (dismissFunc != null) {
@@ -369,7 +366,7 @@ class RemoteMenuEntry {
         }
       },
       padding: padding,
-      dismissOnClicked: true,
+      dismissOnClicked: dismissFunc == null,
       dismissCallback: dismissCallback,
     );
   }
@@ -2084,6 +2081,8 @@ class _CustomScaleMenuControlsState
           Tooltip(
             message: translate('Decrease'),
             child: IconButton(
+              mouseCursor: SystemMouseCursors.click,
+              splashRadius: 12,
               iconSize: 16,
               padding: EdgeInsets.all(1),
               constraints: smallBtnConstraints,
@@ -2095,6 +2094,8 @@ class _CustomScaleMenuControlsState
           Tooltip(
             message: translate('Increase'),
             child: IconButton(
+              mouseCursor: SystemMouseCursors.click,
+              splashRadius: 12,
               iconSize: 16,
               padding: EdgeInsets.all(1),
               constraints: smallBtnConstraints,

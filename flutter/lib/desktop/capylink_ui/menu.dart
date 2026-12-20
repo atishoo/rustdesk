@@ -29,6 +29,10 @@ class CapyLinkMenu {
   Color get inputBorder =>
       dark ? const Color(0xff595b63) : const Color(0xffc9cdd4);
 
+  // Flutter 3.24 supports icon constraints on InputDecoration only.
+  static const inputIconConstraints =
+      BoxConstraints.tightFor(width: 38, height: 38);
+
   ThemeData get inputTheme {
     final outline = OutlineInputBorder(
       borderRadius: capyButtonCorners,
@@ -41,8 +45,6 @@ class CapyLinkMenu {
       filled: false,
       isDense: true,
       floatingLabelBehavior: FloatingLabelBehavior.never,
-      prefixIconConstraints:
-          const BoxConstraints.tightFor(width: 38, height: 38),
       prefixIconColor: dark ? Colors.white60 : const Color(0xff677283),
       suffixIconColor: dark ? Colors.white60 : const Color(0xff677283),
       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
@@ -52,8 +54,6 @@ class CapyLinkMenu {
       focusedErrorBorder: invalid,
       disabledBorder: outline.copyWith(borderSide: BorderSide(color: border)),
       focusedBorder: outline.copyWith(borderSide: BorderSide(color: accent)),
-      suffixIconConstraints:
-          const BoxConstraints.tightFor(width: 38, height: 38),
       hintStyle: TextStyle(
           color: dark ? Colors.white54 : Colors.black45, fontSize: 14),
     ));

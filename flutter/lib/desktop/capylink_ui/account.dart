@@ -190,13 +190,9 @@ class _CapyLinkAccountState extends State<CapyLinkAccount> {
                                     fontSize: 20,
                                     fontWeight: FontWeight.w600))),
                         const SizedBox(width: 6),
-                        IconButton(
+                        capyIconButton(
                             tooltip: translate('Edit nickname'),
-                            icon: const Icon(Icons.edit_outlined, size: 17),
-                            constraints: const BoxConstraints.tightFor(
-                                width: 30, height: 30),
-                            padding: EdgeInsets.zero,
-                            splashRadius: 16,
+                            icon: Icons.edit_outlined,
                             color: palette.accent,
                             onPressed: account == null
                                 ? null
@@ -213,15 +209,11 @@ class _CapyLinkAccountState extends State<CapyLinkAccount> {
           if (metrics.isNotEmpty || snapshot.hasError || loading)
             CapyLinkSettingsSection(
               title: translate('Overview'),
-              action: IconButton(
+              action: capyIconButton(
                 tooltip: translate('Refresh'),
                 onPressed: loading ? null : refresh,
-                icon: Icon(Icons.refresh_rounded,
-                    size: 19, color: secondary?.color),
-                padding: EdgeInsets.zero,
-                splashRadius: 16,
-                constraints:
-                    const BoxConstraints.tightFor(width: 32, height: 32),
+                icon: Icons.refresh_rounded,
+                color: secondary?.color,
               ),
               children: [
                 if (loading) const LinearProgressIndicator(minHeight: 2),

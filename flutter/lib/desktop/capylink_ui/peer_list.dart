@@ -54,6 +54,7 @@ class CapyLinkPeerTabs extends StatelessWidget {
               child: Tooltip(
                 message: showLabels ? '' : labels[index],
                 child: InkWell(
+                  mouseCursor: WidgetStateMouseCursor.clickable,
                   hoverColor: MyTheme.accent.withAlpha(15),
                   onTap: onSelect == null ? null : () => onSelect!(tab),
                   child: Container(
@@ -325,7 +326,7 @@ class CapyLinkPeerRow extends StatelessWidget {
         onSecondaryTapUp: onSecondaryTapUp,
         hoverColor: hover,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           constraints: BoxConstraints(minHeight: wide ? 76 : 72),
           decoration: BoxDecoration(
             color: selected ? hover : null,

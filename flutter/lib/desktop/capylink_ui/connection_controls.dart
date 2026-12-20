@@ -41,6 +41,8 @@ class ConnectionControls extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               InkWell(
+                mouseCursor: SystemMouseCursors.click,
+                hoverColor: Colors.white12,
                 onTap: () => connect(ConnType.defaultConn),
                 child: Container(
                   alignment: Alignment.center,
@@ -189,6 +191,7 @@ class ConnectionSuggestions extends StatelessWidget {
         ].join('\n'),
         child: InkWell(
           borderRadius: capyButtonCorners,
+          mouseCursor: SystemMouseCursors.click,
           hoverColor: theme.colorScheme.onSurface.withAlpha(dark ? 24 : 16),
           onTap: () => onSelected(peer),
           child: Stack(children: [
@@ -285,15 +288,26 @@ class _ConnectionMenuState extends State<_ConnectionMenu> {
 
   @override
   Widget build(BuildContext context) {
-    return IconButton(
-      tooltip: translate('More'),
-      color: Colors.white,
-      icon: AnimatedRotation(
-        turns: _open ? .5 : 0,
-        duration: const Duration(milliseconds: 150),
-        child: const Icon(Icons.keyboard_arrow_down_rounded),
+    return Tooltip(
+      message: translate('More'),
+      child: InkWell(
+        mouseCursor: SystemMouseCursors.click,
+        hoverColor: Colors.white12,
+        onTap: _showMenu,
+        child: Semantics(
+          button: true,
+          expanded: _open,
+          child: SizedBox(
+            width: 36,
+            child: AnimatedRotation(
+              turns: _open ? .5 : 0,
+              duration: const Duration(milliseconds: 150),
+              child: const Icon(Icons.keyboard_arrow_down_rounded,
+                  size: 18, color: Colors.white),
+            ),
+          ),
+        ),
       ),
-      onPressed: _showMenu,
     );
   }
 

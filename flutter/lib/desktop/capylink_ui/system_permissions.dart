@@ -122,7 +122,12 @@ class _SystemPermissionsState extends State<SystemPermissions>
           else
             TextButton(
               style: TextButton.styleFrom(
-                minimumSize: const Size(86, 32),
+                minimumSize: const Size(76, 32),
+                visualDensity: VisualDensity.standard,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                textStyle: palette.theme.textTheme.bodyMedium
+                    ?.copyWith(height: 1.4, fontWeight: FontWeight.w500),
                 foregroundColor: palette.accent,
                 backgroundColor: palette.highlight,
                 shape: const RoundedRectangleBorder(
@@ -142,15 +147,18 @@ class _SystemPermissionsState extends State<SystemPermissions>
           title: translate('Remote desktop'),
           action: Row(mainAxisSize: MainAxisSize.min, children: [
             TextButton.icon(
+              style: TextButton.styleFrom(
+                  textStyle: palette.theme.textTheme.bodyMedium),
               onPressed: () =>
                   launchUrl(Uri.parse(translate('doc_mac_permission'))),
               icon: const Icon(Icons.help_outline_rounded, size: 17),
               label: Text(translate('Help')),
             ),
-            IconButton(
+            capyIconButton(
                 tooltip: translate('Refresh permissions'),
                 onPressed: _refresh,
-                icon: const Icon(Icons.refresh_rounded, size: 19)),
+                color: muted,
+                icon: Icons.refresh_rounded),
           ]),
           children: [
             if (!_outgoing) ...[

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../common.dart' show translate;
+import '../../common.dart' show MyTheme, translate;
 import '../../consts.dart' show kAllDisplayValue, kDesktopRemoteTabBarHeight;
 import 'main_window.dart';
 import 'menu.dart';
@@ -61,6 +61,8 @@ class CapyLinkToolbar extends CapyLinkMenu {
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           visualDensity: VisualDensity.standard,
         ).copyWith(
+          mouseCursor: WidgetStateMouseCursor.clickable,
+          splashFactory: NoSplash.splashFactory,
           overlayColor: WidgetStateProperty.resolveWith((states) =>
               states.contains(WidgetState.pressed)
                   ? highlight
@@ -87,7 +89,7 @@ class CapyLinkToolbar extends CapyLinkMenu {
         : active(states)
             ? accent
             : foreground);
-    return ButtonStyle(
+    return MyTheme.desktopButtonStyle.copyWith(
       padding: const WidgetStatePropertyAll(EdgeInsets.zero),
       minimumSize: const WidgetStatePropertyAll(Size.zero),
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,

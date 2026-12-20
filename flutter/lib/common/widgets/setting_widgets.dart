@@ -237,6 +237,8 @@ List<Widget> ServerConfigImportExportWidgets(
     ])
       IconButton(
         tooltip: translate(label),
+        mouseCursor: WidgetStateMouseCursor.clickable,
+        splashRadius: isDesktop ? 15 : null,
         icon: Icon(icon),
         constraints: isDesktop
             ? const BoxConstraints.tightFor(width: 34, height: 34)

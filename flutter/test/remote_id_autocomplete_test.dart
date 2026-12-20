@@ -29,7 +29,7 @@ class _OutgoingClient extends Fake implements CapylinkImpl {
   @override
   String translate(
           {required String name, required String locale, dynamic hint}) =>
-      '';
+      name;
   @override
   Future<String> mainGetLastRemoteId({dynamic hint}) async => '';
   @override

@@ -27,6 +27,8 @@ class CapyLinkSwitch extends StatelessWidget {
         child: Switch(
           value: value,
           onChanged: onChanged,
+          overlayColor: WidgetStateProperty.resolveWith((states) =>
+              states.contains(WidgetState.pressed) ? Colors.transparent : null),
           focusColor: MyTheme.accent.withAlpha(46),
           hoverColor: Colors.transparent,
           thumbColor: const WidgetStatePropertyAll(Colors.white),
@@ -167,6 +169,7 @@ class CapyLinkNavItem extends StatelessWidget {
           borderRadius: capyButtonCorners,
           child: InkWell(
             borderRadius: capyButtonCorners,
+            mouseCursor: SystemMouseCursors.click,
             onTap: onTap,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -249,13 +252,10 @@ class CapyLinkPageTitle extends StatelessWidget {
           const SizedBox(height: 16),
           Row(children: [
             if (onBack != null)
-              IconButton(
+              capyIconButton(
                 tooltip: translate('Back'),
-                icon: const Icon(Icons.arrow_back_rounded),
+                icon: Icons.arrow_back_rounded,
                 onPressed: onBack,
-                constraints:
-                    const BoxConstraints.tightFor(width: 36, height: 36),
-                padding: const EdgeInsetsDirectional.only(end: 8),
               ),
             Expanded(child: heading),
             if (!narrow && action != null) action!,

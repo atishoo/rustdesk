@@ -9,7 +9,9 @@ export 'common/widgets/keyboard_shortcuts/shortcut_constants.dart';
 const int kMaxVirtualDisplayCount = 4;
 const int kAllVirtualDisplay = -1;
 
-const double kDesktopRemoteTabBarHeight = 28.0;
+const double kDesktopTabBarHeight = 28.0;
+const double kDesktopRemoteTabBarHeight = 44.0;
+const double kCompactSessionWidth = 600.0;
 const int kInvalidWindowId = -1;
 const int kMainWindowId = 0;
 

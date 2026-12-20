@@ -668,6 +668,8 @@ abstract class BasePeerCard extends StatelessWidget {
                 child: Transform.scale(
                     scale: 0.8,
                     child: IconButton(
+                      mouseCursor: SystemMouseCursors.click,
+                      splashRadius: 16,
                       icon: const Icon(Icons.edit),
                       padding: EdgeInsets.zero,
                       constraints: const BoxConstraints(
@@ -1299,7 +1301,12 @@ void _rdpDialog(String id) async {
                 maxLength: maxLength,
                 decoration: InputDecoration(
                     labelText: isDesktop ? null : translate('Password'),
+                    suffixIconConstraints:
+                        isDesktop ? CapyLinkMenu.inputIconConstraints : null,
                     suffixIcon: IconButton(
+                        mouseCursor: SystemMouseCursors.click,
+                        iconSize: isDesktop ? 18 : null,
+                        splashRadius: isDesktop ? 15 : null,
                         onPressed: () => secure.value = !secure.value,
                         icon: Icon(secure.value
                             ? Icons.visibility_off
@@ -1328,6 +1335,7 @@ Widget build_more(BuildContext context,
     {bool invert = false, bool horizontal = false, VoidCallback? onTap}) {
   final RxBool hover = false.obs;
   final button = InkWell(
+      mouseCursor: SystemMouseCursors.click,
       borderRadius: BorderRadius.circular(horizontal ? 4 : 14),
       onTap: onTap ?? () {},
       onHover: (value) => hover.value = value,

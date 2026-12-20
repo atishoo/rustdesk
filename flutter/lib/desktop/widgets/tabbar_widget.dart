@@ -11,7 +11,7 @@ import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/capylink_ui/menu.dart';
 import 'package:flutter_hbb/desktop/capylink_ui/session_dialog.dart';
 import 'package:flutter_hbb/desktop/capylink_ui/settings.dart';
-import 'package:flutter_hbb/desktop/capylink_ui/tunnel.dart';
+import 'package:flutter_hbb/desktop/capylink_ui/session_tools.dart';
 import 'package:flutter_hbb/desktop/pages/remote_page.dart';
 import 'package:flutter_hbb/desktop/pages/view_camera_page.dart';
 import 'package:flutter_hbb/main.dart';
@@ -26,7 +26,7 @@ import 'package:visibility_detector/visibility_detector.dart';
 import '../../utils/multi_window_manager.dart';
 import 'popup_menu.dart';
 
-const double _kTabBarHeight = kDesktopRemoteTabBarHeight;
+const double _kTabBarHeight = kDesktopTabBarHeight;
 const double _kIconSize = 18;
 const double _kDividerIndent = 10;
 const double _kActionIconSize = 12;
@@ -60,7 +60,9 @@ enum DesktopTabType {
   viewCamera,
   portForward,
   terminal,
-  install,
+  install;
+
+  bool get isSession => this != main && this != cm && this != install;
 }
 
 class DesktopTabState {
@@ -327,11 +329,7 @@ class _DesktopTabState extends State<DesktopTab>
   Rx<DesktopTabState> get state => controller.state;
 
   DesktopTabType get tabType => controller.tabType;
-  bool get _isTunnel => tabType == DesktopTabType.portForward;
-  bool get isMainWindow =>
-      tabType == DesktopTabType.main ||
-      tabType == DesktopTabType.cm ||
-      tabType == DesktopTabType.install;
+  bool get isMainWindow => !tabType.isSession;
 
   _DesktopTabState() : super();
 
@@ -549,7 +547,7 @@ class _DesktopTabState extends State<DesktopTab>
       Obx(() {
         if (stateGlobal.showTabBar.isTrue &&
             !(kUseCompatibleUiMode && isHideSingleItem())) {
-          if (_isTunnel) return tunnelTitleBar(context, _buildBar());
+          if (tabType.isSession) return sessionTitleBar(context, _buildBar());
           final showBottomDivider = _showTabBarBottomDivider(tabType);
           return SizedBox(
             height: _kTabBarHeight,
@@ -631,7 +629,7 @@ class _DesktopTabState extends State<DesktopTab>
   Widget _dragRegion(Widget child) {
     final fixedSize = tabType == DesktopTabType.main;
     return GestureDetector(
-      behavior: widget.windowBuilder != null || _isTunnel
+      behavior: widget.windowBuilder != null || tabType.isSession
           ? HitTestBehavior.opaque
           : null,
       // custom double tap handler
@@ -668,6 +666,7 @@ class _DesktopTabState extends State<DesktopTab>
   }
 
   Widget _buildBar() {
+    final compact = MediaQuery.sizeOf(context).width < kCompactSessionWidth;
     return Row(
       children: [
         Expanded(
@@ -683,7 +682,7 @@ class _DesktopTabState extends State<DesktopTab>
               child: Row(children: [
                 Offstage(
                   offstage: !showLogo,
-                  child: loadIcon(_isTunnel ? 20 : 16),
+                  child: loadIcon(tabType.isSession ? 20 : 16),
                 ),
                 Offstage(
                     offstage: !showTitle,
@@ -692,12 +691,12 @@ class _DesktopTabState extends State<DesktopTab>
                       style: const TextStyle(fontSize: 13),
                     ).marginOnly(left: 2))
               ]).marginOnly(
-                left: _isTunnel ? 24 : 5,
+                left: tabType.isSession && !compact ? 24 : 5,
                 right: 10,
               ),
             ),
             Flexible(
-                fit: _isTunnel ? FlexFit.loose : FlexFit.tight,
+                fit: tabType.isSession ? FlexFit.loose : FlexFit.tight,
                 child: Listener(
                     // handle mouse wheel
                     onPointerSignal: (e) {
@@ -724,7 +723,7 @@ class _DesktopTabState extends State<DesktopTab>
                           unSelectedTabBackgroundColor,
                       selectedBorderColor: selectedBorderColor,
                     ))),
-            if (_isTunnel && tail != null) tail!,
+            if (tabType.isSession && tail != null) tail!,
           ],
         ))),
         _windowActions(),
@@ -737,7 +736,7 @@ class _DesktopTabState extends State<DesktopTab>
         state: state,
         tabController: controller,
         visibleTabKeys: visibleTabKeys,
-        tail: _isTunnel ? null : tail,
+        tail: tabType.isSession ? null : tail,
         showMinimize: showMinimize,
         showMaximize: showMaximize,
         showClose: showClose,
@@ -820,6 +819,8 @@ class WindowActionPanelState extends State<WindowActionPanel> {
             ),
             if (tab.onTabCloseButton != null && hover.value)
               IconButton(
+                mouseCursor: SystemMouseCursors.click,
+                splashRadius: 11,
                 tooltip: translate('Close'),
                 padding: EdgeInsets.zero,
                 constraints:
@@ -839,16 +840,18 @@ class WindowActionPanelState extends State<WindowActionPanel> {
 
   @override
   Widget build(BuildContext context) {
-    final buttonSize =
-        widget.tabController.tabType == DesktopTabType.portForward
-            ? tunnelTitleBarHeight
-            : _kTabBarHeight - 1;
+    final buttonSize = widget.isMainWindow ||
+            MediaQuery.sizeOf(context).width < kCompactSessionWidth
+        ? _kTabBarHeight - 1
+        : kDesktopRemoteTabBarHeight;
     return Row(
       mainAxisAlignment: MainAxisAlignment.end,
       children: [
         Builder(
             builder: (anchor) => Obx(() {
-                  if (!showTabDowndown() || widget.visibleTabKeys.isEmpty) {
+                  // A narrow strip can clip every tab. Keep the menu available
+                  // even if showing it leaves no tab above the visibility threshold.
+                  if (!showTabDowndown()) {
                     return const SizedBox.shrink();
                   }
                   // Off-screen tabs may not have been built by ListView yet.
@@ -1145,9 +1148,8 @@ class _ListView extends StatelessWidget {
                 );
                 return GestureDetector(
                   onPanStart: (e) {},
-                  child: controller.tabType == DesktopTabType.portForward
-                      ? tunnelTab(child)
-                      : child,
+                  child:
+                      controller.tabType.isSession ? sessionTab(child) : child,
                 );
               }).toList()));
   }
@@ -1277,6 +1279,7 @@ class _TabState extends State<_Tab> with RestorationMixin {
     RxBool hover = restoreHover.value.obs;
     return Ink(
       child: InkWell(
+        mouseCursor: SystemMouseCursors.click,
         onHover: (value) {
           hover.value = value;
           restoreHover.value = value;
@@ -1358,6 +1361,7 @@ class _CloseButton extends StatelessWidget {
             child: () {
               if (visible) {
                 return InkWell(
+                  mouseCursor: SystemMouseCursors.click,
                   hoverColor: MyTheme.tabbar(context).closeHoverColor,
                   customBorder: const CircleBorder(),
                   onTap: () => onClose(),
@@ -1410,6 +1414,7 @@ class _ActionIconState extends State<ActionIcon> {
       message: widget.message != null ? translate(widget.message!) : "",
       waitDuration: const Duration(seconds: 1),
       child: InkWell(
+        mouseCursor: WidgetStateMouseCursor.clickable,
         hoverColor: widget.isClose
             ? const Color.fromARGB(255, 196, 43, 28)
             : MyTheme.tabbar(context).hoverColor,
@@ -1450,11 +1455,8 @@ class AddButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ActionIcon(
-        message: 'New Connection',
-        icon: IconFont.add,
-        onTap: newConnection,
-        isClose: false);
+    return sessionTitleAction(
+        context, Icons.add_link_rounded, 'New Connection', newConnection);
   }
 }
 

@@ -293,6 +293,14 @@ class MyTheme {
     ),
   );
 
+  // Material 2 buttons override the theme's splash factory on desktop.
+  static final desktopButtonStyle = isDesktop
+      ? const ButtonStyle(
+          mouseCursor: WidgetStateMouseCursor.clickable,
+          splashFactory: NoSplash.splashFactory,
+        )
+      : const ButtonStyle();
+
   // TextButton
   // Value is used to calculate "dialog.actionsPadding"
   static const double mobileTextButtonPaddingLR = 20;
@@ -422,30 +430,31 @@ class MyTheme {
     splashFactory: (isDesktop || isWebDesktop) ? NoSplash.splashFactory : null,
     textButtonTheme: (isDesktop || isWebDesktop)
         ? TextButtonThemeData(
-            style: TextButton.styleFrom(
+            style: desktopButtonStyle.merge(TextButton.styleFrom(
               splashFactory: NoSplash.splashFactory,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(18.0),
               ),
-            ),
+            )),
           )
         : mobileTextButtonTheme,
+    filledButtonTheme: FilledButtonThemeData(style: desktopButtonStyle),
     elevatedButtonTheme: ElevatedButtonThemeData(
-      style: ElevatedButton.styleFrom(
+      style: desktopButtonStyle.merge(ElevatedButton.styleFrom(
         backgroundColor: MyTheme.accent,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(8.0),
         ),
-      ),
+      )),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
-      style: OutlinedButton.styleFrom(
+      style: desktopButtonStyle.merge(OutlinedButton.styleFrom(
         backgroundColor: grayBg,
         foregroundColor: Colors.black87,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(8.0),
         ),
-      ),
+      )),
     ),
     switchTheme: switchTheme(),
     radioTheme: radioTheme(),
@@ -523,18 +532,19 @@ class MyTheme {
     splashFactory: (isDesktop || isWebDesktop) ? NoSplash.splashFactory : null,
     textButtonTheme: (isDesktop || isWebDesktop)
         ? TextButtonThemeData(
-            style: TextButton.styleFrom(
+            style: desktopButtonStyle.merge(TextButton.styleFrom(
               splashFactory: NoSplash.splashFactory,
               disabledForegroundColor: Colors.white70,
               foregroundColor: Colors.white70,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(18.0),
               ),
-            ),
+            )),
           )
         : mobileTextButtonTheme,
+    filledButtonTheme: FilledButtonThemeData(style: desktopButtonStyle),
     elevatedButtonTheme: ElevatedButtonThemeData(
-      style: ElevatedButton.styleFrom(
+      style: desktopButtonStyle.merge(ElevatedButton.styleFrom(
         backgroundColor: MyTheme.accent,
         foregroundColor: Colors.white,
         disabledForegroundColor: Colors.white70,
@@ -542,10 +552,10 @@ class MyTheme {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(8.0),
         ),
-      ),
+      )),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
-      style: OutlinedButton.styleFrom(
+      style: desktopButtonStyle.merge(OutlinedButton.styleFrom(
         backgroundColor: Color(0xFF24252B),
         side: BorderSide(color: Colors.white12, width: 0.5),
         disabledForegroundColor: Colors.white70,
@@ -553,7 +563,7 @@ class MyTheme {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(8.0),
         ),
-      ),
+      )),
     ),
     switchTheme: switchTheme(),
     radioTheme: radioTheme(),
@@ -4159,7 +4169,7 @@ Size getIncomingOnlyHomeSize() {
   final magicWidth = isWindows ? 11.0 : 2.0;
   final magicHeight = 10.0;
   return imcomingOnlyHomeSize +
-      Offset(magicWidth, kDesktopRemoteTabBarHeight + magicHeight);
+      Offset(magicWidth, kDesktopTabBarHeight + magicHeight);
 }
 
 Size getIncomingOnlySettingsSize() {

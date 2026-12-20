@@ -12,7 +12,6 @@ import 'package:flutter_hbb/utils/multi_window_manager.dart';
 import 'package:get/get.dart';
 
 import '../capylink_ui/session_tools.dart';
-import '../capylink_ui/tunnel.dart';
 
 class PortForwardTabPage extends StatefulWidget {
   final Map<String, dynamic> params;
@@ -89,7 +88,7 @@ class _PortForwardTabPageState extends State<PortForwardTabPage> {
           tabController.clear();
           return true;
         },
-        tail: tunnelNewConnection(context, AddButton.newConnection),
+        tail: const AddButton(),
         labelGetter: DesktopTab.tablabelGetter,
       ),
     );

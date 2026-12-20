@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common/shared_state.dart';
 import 'package:flutter_hbb/common/widgets/setting_widgets.dart';
 import 'package:flutter_hbb/consts.dart';
+import 'package:flutter_hbb/desktop/capylink_ui/menu.dart';
 import 'package:flutter_hbb/desktop/capylink_ui/peer_dialog.dart';
 import 'package:flutter_hbb/desktop/capylink_ui/session_dialog.dart';
 import 'package:flutter_hbb/desktop/capylink_ui/settings.dart';
@@ -406,6 +407,8 @@ Future<String> changeDirectAccessPort(
                             isCollapsed: true,
                             prefix: Text('$currentIP : '),
                             suffix: IconButton(
+                                mouseCursor: SystemMouseCursors.click,
+                                splashRadius: isDesktop ? 15 : null,
                                 padding: EdgeInsets.zero,
                                 icon: const Icon(Icons.clear, size: 16),
                                 onPressed: () => controller.clear())),
@@ -454,6 +457,8 @@ Future<String> changeAutoDisconnectTimeout(String old) async {
                             hintText: '10',
                             isCollapsed: true,
                             suffix: IconButton(
+                                mouseCursor: SystemMouseCursors.click,
+                                splashRadius: isDesktop ? 15 : null,
                                 padding: EdgeInsets.zero,
                                 icon: const Icon(Icons.clear, size: 16),
                                 onPressed: () => controller.clear())),
@@ -541,7 +546,11 @@ class DialogTextField extends StatelessWidget {
                   labelText: isDesktop ? null : title,
                   hintText: hintText,
                   prefixIcon: prefixIcon,
+                  prefixIconConstraints:
+                      isDesktop ? CapyLinkMenu.inputIconConstraints : null,
                   suffixIcon: suffixIcon,
+                  suffixIconConstraints:
+                      isDesktop ? CapyLinkMenu.inputIconConstraints : null,
                   helperText: helperText,
                   helperMaxLines: 8,
                   error: isDesktop ? error : null,
@@ -872,6 +881,9 @@ class _PasswordWidgetState extends State<PasswordWidget> {
       controller: widget.controller,
       prefixIcon: DialogTextField.kPasswordIcon,
       suffixIcon: IconButton(
+        mouseCursor: SystemMouseCursors.click,
+        iconSize: isDesktop ? 18 : null,
+        splashRadius: isDesktop ? 15 : null,
         icon: Icon(
             // Based on passwordVisible state choose the icon
             _passwordVisible ? Icons.visibility : Icons.visibility_off,
@@ -1203,6 +1215,7 @@ void showRequestElevationDialog(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               InkWell(
+                mouseCursor: SystemMouseCursors.click,
                 hoverColor: Colors.transparent,
                 onTap: () => groupValue.value = '',
                 child: Text(
@@ -1232,6 +1245,7 @@ void showRequestElevationDialog(
         ).marginOnly(right: 10),
         Expanded(
           child: InkWell(
+            mouseCursor: SystemMouseCursors.click,
             hoverColor: Colors.transparent,
             onTap: () => onRadioChanged('logon'),
             child: Text(
@@ -1970,6 +1984,7 @@ Future<bool?> _showConnEndAuditDialogCloseCanceled({
               if (!isOptFixed) ...[
                 const SizedBox(height: 8),
                 InkWell(
+                  mouseCursor: SystemMouseCursors.click,
                   onTap: () {
                     setState(() {
                       askForNote = !askForNote;
@@ -3021,6 +3036,9 @@ Widget trustedDevicesTable(
                 Text(device.daysRemaining()),
                 if (device.expiresAt != 0)
                   IconButton(
+                    mouseCursor: SystemMouseCursors.click,
+                    iconSize: isDesktop ? 18 : null,
+                    splashRadius: isDesktop ? 15 : null,
                     icon: Icon(Icons.refresh),
                     tooltip: translate('Renew trust'),
                     onPressed: () =>

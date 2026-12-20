@@ -68,6 +68,8 @@ class _UpdateNoticeState extends State<UpdateNotice> {
           ),
           if (widget.dismissible)
             IconButton(
+              mouseCursor: WidgetStateMouseCursor.clickable,
+              splashRadius: 14,
               tooltip: translate('Close'),
               onPressed: () => setState(() => _dismissed = url),
               icon: const Icon(Icons.close_rounded, size: 15),

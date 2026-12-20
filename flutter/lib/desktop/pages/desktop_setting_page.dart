@@ -1480,7 +1480,13 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
       );
       return Tooltip(
         message: translate(byId ? 'id_whitelist_tip' : 'whitelist_tip'),
-        child: fixed && !locked ? InkWell(onTap: open, child: row) : row,
+        child: fixed && !locked
+            ? InkWell(
+                mouseCursor: SystemMouseCursors.click,
+                onTap: open,
+                child: IgnorePointer(child: row),
+              )
+            : row,
       );
     }
 
@@ -1652,30 +1658,27 @@ class _NetworkState extends State<_Network> with AutomaticKeepAliveClientMixin {
 
     Widget connection(IconData icon, String label, String tip, String key) {
       final udp = key == kOptionDisableUdp;
-      return Padding(
-        padding: rowInset,
-        child: CapyLinkSecurityOption(
-          label: label,
-          icon: icon,
-          description: translate(tip),
-          tooltip: key == kOptionAllowInsecureTLSFallback
-              ? null
-              : translate('server-oss-not-support-tip'),
-          value: udp
-              ? bind.mainGetOptionSync(key: key) == 'Y'
-              : mainGetBoolOptionSync(key),
-          onChanged: locked || isOptionFixed(key)
-              ? null
-              : (value) async {
-                  if (udp) {
-                    await bind.mainSetOption(
-                        key: key, value: value ? 'Y' : 'N');
-                  } else {
-                    await mainSetBoolOption(key, value);
-                  }
-                  if (mounted) setState(() {});
-                },
-        ),
+      return CapyLinkSecurityOption(
+        contentPadding: rowInset,
+        label: label,
+        icon: icon,
+        description: translate(tip),
+        tooltip: key == kOptionAllowInsecureTLSFallback
+            ? null
+            : translate('server-oss-not-support-tip'),
+        value: udp
+            ? bind.mainGetOptionSync(key: key) == 'Y'
+            : mainGetBoolOptionSync(key),
+        onChanged: locked || isOptionFixed(key)
+            ? null
+            : (value) async {
+                if (udp) {
+                  await bind.mainSetOption(key: key, value: value ? 'Y' : 'N');
+                } else {
+                  await mainSetBoolOption(key, value);
+                }
+                if (mounted) setState(() {});
+              },
       );
     }
 
@@ -2317,6 +2320,7 @@ class _AboutState extends State<_About> {
           'Website': 'https://rustdesk.com',
         }.entries)
           InkWell(
+            mouseCursor: SystemMouseCursors.click,
             onTap: () => launchUrlString(link.value),
             child: Padding(
               padding: EdgeInsets.symmetric(vertical: isDesktop ? 10 : 4),
@@ -2774,8 +2778,16 @@ Widget _lock(
     child: SizedBox(
       width: double.infinity,
       child: ElevatedButton.icon(
+        style: ElevatedButton.styleFrom(
+          minimumSize: const Size(0, 42),
+          visualDensity: VisualDensity.standard,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        ),
         icon: const Icon(Icons.lock_open_outlined, size: 19),
-        label: Text(translate(label), textAlign: TextAlign.center),
+        label: Text(translate(label),
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+                fontSize: 15, height: 1.4, fontWeight: FontWeight.w500)),
         onPressed: () async {
           final unlockPin = bind.mainGetUnlockPin();
           if (unlockPin.isEmpty || isUnlockPinDisabled()) {
@@ -2908,6 +2920,7 @@ class _ShortcutsConfigureRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return InkWell(
+      mouseCursor: SystemMouseCursors.click,
       onTap: onTap ??
           () {
             Navigator.of(context).push(MaterialPageRoute(
@@ -3023,7 +3036,12 @@ void changeSocks5Proxy() async {
               maxLength: bind.mainMaxEncryptLen(),
               decoration: InputDecoration(
                 labelText: isDesktop ? null : translate('Password'),
+                suffixIconConstraints:
+                    isDesktop ? CapyLinkMenu.inputIconConstraints : null,
                 suffixIcon: IconButton(
+                  mouseCursor: WidgetStateMouseCursor.clickable,
+                  iconSize: isDesktop ? 18 : null,
+                  splashRadius: isDesktop ? 15 : null,
                   onPressed:
                       enabled ? () => setState(() => obscure = !obscure) : null,
                   icon: Icon(obscure ? Icons.visibility_off : Icons.visibility),

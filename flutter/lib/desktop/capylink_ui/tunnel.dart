@@ -12,61 +12,6 @@ import 'menu.dart';
 import 'peer_dialog.dart';
 import 'session_tools.dart';
 
-const tunnelTitleBarHeight = 44.0;
-
-Widget tunnelTitleBar(BuildContext context, Widget bar) {
-  final palette = CapyLinkMenu(context);
-  final theme = palette.theme;
-  return Theme(
-    data: theme.copyWith(extensions: [
-      ...theme.extensions.values,
-      MyTheme.tabbar(context).copyWith(
-        selectedTabBackgroundColor: palette.highlight,
-        selectedTextColor: palette.accent,
-        selectedTabIconColor: palette.accent,
-        unSelectedTabIconColor: palette.dark ? Colors.white60 : Colors.black54,
-        hoverColor: theme.hoverColor,
-      ),
-    ]),
-    child: SizedBox(height: tunnelTitleBarHeight, child: bar),
-  );
-}
-
-Widget tunnelTab(Widget tab) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: capyButtonCorners,
-        clipBehavior: Clip.antiAlias,
-        child: tab,
-      ),
-    );
-
-Widget tunnelNewConnection(BuildContext context, VoidCallback onPressed) {
-  final palette = CapyLinkMenu(context);
-  return Padding(
-    padding: const EdgeInsetsDirectional.only(start: 6),
-    child: TextButton.icon(
-      onPressed: onPressed,
-      style: TextButton.styleFrom(
-        foregroundColor:
-            palette.dark ? Colors.white70 : const Color(0xff525866),
-        minimumSize: const Size(0, 28),
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        shape: const RoundedRectangleBorder(borderRadius: capyButtonCorners),
-        textStyle: palette.theme.textTheme.bodyMedium?.copyWith(fontSize: 13),
-      ),
-      icon: const Icon(Icons.add_link_rounded, size: 18),
-      label: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 128),
-        child: Text(translate('New Connection'),
-            maxLines: 1, overflow: TextOverflow.ellipsis),
-      ),
-    ),
-  );
-}
-
 typedef _Mapping = ({
   String name,
   int local,
@@ -410,6 +355,7 @@ class _TunnelMappingsState extends State<TunnelMappings> {
         message: value, child: Text(value, overflow: TextOverflow.ellipsis));
     final name = heading
         ? InkWell(
+            mouseCursor: SystemMouseCursors.click,
             onTap: () => setState(() {
                   _ascending = !(_ascending ?? false);
                   _sort();
@@ -476,10 +422,9 @@ class _TunnelMappingsState extends State<TunnelMappings> {
                                   ? null
                                   : (value) => _toggle(row, value))),
                       Builder(
-                          builder: (anchor) => IconButton(
+                          builder: (anchor) => capyIconButton(
                                 tooltip: translate('More'),
-                                icon: const Icon(Icons.more_horiz_rounded,
-                                    size: 21),
+                                icon: Icons.more_horiz_rounded,
                                 onPressed:
                                     _saving ? null : () => _menu(anchor, row),
                               )),

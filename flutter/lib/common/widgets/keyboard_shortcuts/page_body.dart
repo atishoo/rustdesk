@@ -426,24 +426,20 @@ class KeyboardShortcutsPageBodyState extends State<KeyboardShortcutsPageBody> {
             ),
           ),
           const SizedBox(width: 12),
-          IconButton(
+          capyIconButton(
             tooltip: widget.editButtonHint ?? translate('Edit'),
             onPressed: () => _onEdit(entry),
-            icon: const Icon(Icons.edit_outlined, size: 18),
+            icon: Icons.edit_outlined,
             color: palette.accent,
-            visualDensity: VisualDensity.compact,
-            splashRadius: 16,
           ),
           SizedBox(
             width: 36,
             child: shortcut != null
-                ? IconButton(
+                ? capyIconButton(
                     tooltip: translate('Clear'),
                     onPressed: () => _onClear(entry),
-                    icon: const Icon(Icons.close, size: 18),
+                    icon: Icons.close,
                     color: muted,
-                    visualDensity: VisualDensity.compact,
-                    splashRadius: 16,
                   )
                 : const SizedBox.shrink(),
           ),

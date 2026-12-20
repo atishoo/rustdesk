@@ -784,6 +784,9 @@ class _PeerSearchBarState extends State<PeerSearchBar> {
                     ),
                     // Icon(Icons.close),
                     IconButton(
+                      mouseCursor: SystemMouseCursors.click,
+                      iconSize: isDesktop ? 18 : null,
+                      splashRadius: isDesktop ? 15 : null,
                       alignment: Alignment.centerRight,
                       padding: const EdgeInsets.only(right: 2),
                       onPressed: () {
@@ -1062,6 +1065,7 @@ class RefreshWidgetState extends State<RefreshWidget> {
           margin: EdgeInsets.symmetric(horizontal: 1),
           decoration: hover ? deco : null,
           child: InkWell(
+              mouseCursor: SystemMouseCursors.click,
               onTap: () {
                 if (mounted) setState(() => turns += 1.0);
                 widget.onPressed();
@@ -1099,6 +1103,7 @@ Widget _hoverAction(
           decoration:
               (hover.value || hoverableWhenfalse?.value == false) ? deco : null,
           child: InkWell(
+              mouseCursor: SystemMouseCursors.click,
               onHover: (value) => hover.value = value,
               onTap: onTap,
               onTapDown: onTapDown,

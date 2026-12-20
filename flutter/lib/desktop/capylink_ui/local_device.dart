@@ -97,6 +97,7 @@ class _LocalDevicePaneState extends State<LocalDevicePane> {
             ]),
             if (stopped.value || (public && !bind.isIncomingOnly()))
               InkWell(
+                mouseCursor: SystemMouseCursors.click,
                 onTap: () async {
                   if (stopped.value) {
                     await start_service(true);
@@ -158,10 +159,10 @@ class _LocalDevicePaneState extends State<LocalDevicePane> {
         const SizedBox(height: 3),
         Row(children: [
           value(model.serverId.text),
-          IconButton(
+          capyIconButton(
             tooltip: translate('Copy to clipboard'),
             onPressed: () => copy(model.serverId.text),
-            icon: const Icon(Icons.copy_rounded, size: 21),
+            icon: Icons.copy_rounded,
           ),
         ]),
         const Divider(height: 32),
@@ -171,20 +172,20 @@ class _LocalDevicePaneState extends State<LocalDevicePane> {
         Row(children: [
           value(showPassword ? model.serverPasswd.text : '-', password: true),
           if (DesktopSettingPage.tabKeys.contains(SettingsTabKey.safety))
-            IconButton(
+            capyIconButton(
               tooltip: translate('Change Password'),
               onPressed: () =>
                   DesktopSettingPage.switch2page(SettingsTabKey.safety),
-              icon: const Icon(Icons.edit_outlined, size: 18),
+              icon: Icons.edit_outlined,
             ),
           if (showPassword)
             AnimatedRotationWidget(
               onPressed: () => bind.mainUpdateTemporaryPassword(),
               child: Tooltip(
                 message: translate('Refresh Password'),
-                child: const Padding(
-                    padding: EdgeInsets.all(8),
-                    child: Icon(Icons.refresh_rounded)),
+                child: const SizedBox.square(
+                    dimension: 32,
+                    child: Icon(Icons.refresh_rounded, size: 18)),
               ),
             ),
         ]),
@@ -374,6 +375,7 @@ class IncomingConnections extends StatelessWidget {
           borderRadius: capyButtonCorners,
           child: InkWell(
             borderRadius: capyButtonCorners,
+            mouseCursor: SystemMouseCursors.click,
             onTap: () {
               FocusManager.instance.primaryFocus?.unfocus();
               ConnectionManager.open();

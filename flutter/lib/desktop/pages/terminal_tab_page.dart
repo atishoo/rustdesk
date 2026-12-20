@@ -705,8 +705,8 @@ class _TerminalTabPageState extends State<TerminalTabPage> {
         body: DesktopTab(
           controller: tabController,
           onWindowCloseButton: handleWindowCloseButton,
-          tail: _buildAddButton(),
-          selectedBorderColor: MyTheme.accent,
+          tail: sessionTitleAction(context, Icons.add_rounded, 'New tab',
+              _addNewTerminalForCurrentPeer),
           labelGetter: DesktopTab.tablabelGetter,
           tabMenuBuilder: (key, cancel) {
             final parsed = _parseTabKey(key);
@@ -747,17 +747,6 @@ class _TerminalTabPageState extends State<TerminalTabPage> {
 
   int windowId() {
     return widget.params["windowId"];
-  }
-
-  Widget _buildAddButton() {
-    return ActionIcon(
-      message: 'New tab',
-      icon: IconFont.add,
-      onTap: () {
-        _addNewTerminalForCurrentPeer();
-      },
-      isClose: false,
-    );
   }
 
   Future<bool> handleWindowCloseButton() async {
