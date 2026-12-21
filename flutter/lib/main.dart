@@ -325,7 +325,7 @@ Future<void> prepareCmWindow() async {
     if (isWindows) {
       await RdPlatformChannel.instance.showMinimizedInactive();
     } else {
-      await windowManager.minimize();
+      await dismissCmWindow();
     }
   } finally {
     await windowManager.setOpacity(1);
@@ -333,13 +333,19 @@ Future<void> prepareCmWindow() async {
   }
 }
 
+// AppKit can ignore miniaturize while a previous restore is still animating.
+// The temporary prompt has no content once the request is resolved.
+Future<void> dismissCmWindow() =>
+    isMacOS ? windowManager.hide() : windowManager.minimize();
+
 Future<void> showCmWindow() async {
   await cmWindowReady.future;
   final server = gFFI.serverModel;
-  final request = server.pendingRequest;
-  final bubble = server.bubbleClient;
-  if (request == null && bubble == null) return;
-  final size = request == null
+  // A client snapshot can replace the objects while the window is being positioned.
+  final requestId = server.pendingRequest?.id;
+  final bubbleId = server.bubbleClient?.id;
+  if (requestId == null && bubbleId == null) return;
+  final size = requestId == null
       ? _chatBubbleSize
       : kConnectionManagerWindowSizeClosedChat;
   if (isWindows) {
@@ -347,27 +353,22 @@ Future<void> showCmWindow() async {
   } else {
     await windowManager.setSizeAlignment(size, Alignment.topRight);
   }
-  final minimized = await windowManager.isMinimized();
-  if (request != server.pendingRequest ||
-      (request == null && bubble != server.bubbleClient)) {
+  if (requestId != server.pendingRequest?.id ||
+      (requestId == null && bubbleId != server.bubbleClient?.id)) {
     return;
   }
-  // On Windows the plugin's restore and show both request activation.
-  if (isWindows && request == null) {
+  // The window_manager plugin activates the app even for inactive chat on macOS and Windows.
+  if (requestId == null && (isWindows || isMacOS)) {
     await RdPlatformChannel.instance.showChatBubbleInactive();
-  } else if (minimized) {
-    await windowManager.restore();
+  } else {
+    await windowManager.show(inactive: requestId == null);
   }
-  if (server.pendingRequest == null && server.bubbleClient == null) {
-    await windowManager.minimize();
-    return;
-  }
-  // On macOS show() activates the entire application even with inactive set.
-  if (request != null || isLinux) {
-    await windowManager.show(inactive: request == null);
-  }
-  if (request != null && request == server.pendingRequest) {
+  if (requestId != null && requestId == server.pendingRequest?.id) {
     await windowManager.focus();
+  }
+  // Approval may have completed while the platform was showing the window.
+  if (server.pendingRequest == null && server.bubbleClient == null) {
+    await dismissCmWindow();
   }
 }
 

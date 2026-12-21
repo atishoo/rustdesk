@@ -11,8 +11,9 @@ class CapyLinkToolbar extends CapyLinkMenu {
 
   static const buttonSize = 32.0;
   static const popupPadding = 5.0;
-  // Leave a 4px gap after the toolbar body. Menus can cover the handle.
-  static const popupOffset = 6.0 + 4.0;
+  // Meet the toolbar edge (2px button margin + 4px padding). A gap lets
+  // the remote canvas reclaim focus while the pointer moves into the menu.
+  static const popupOffset = 6.0;
   static const buttonMargin = EdgeInsets.all(2);
   static const buttonShape =
       RoundedRectangleBorder(borderRadius: capyButtonCorners);
@@ -42,6 +43,7 @@ class CapyLinkToolbar extends CapyLinkMenu {
     final text = theme.textTheme.bodyMedium
         ?.copyWith(fontSize: 14, fontWeight: FontWeight.w400);
     return inputTheme.copyWith(
+      scrollbarTheme: compactScrollbar,
       sliderTheme: theme.sliderTheme.copyWith(valueIndicatorTextStyle: text),
       menuBarTheme: const MenuBarThemeData(
           style: MenuStyle(

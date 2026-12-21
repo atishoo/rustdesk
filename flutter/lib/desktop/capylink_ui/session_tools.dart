@@ -1,15 +1,20 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:xterm/xterm.dart' show Terminal, TerminalStyle, TerminalTheme;
 
 import '../../common.dart';
 import '../../common/formatter/id_formatter.dart';
+import '../../common/shared_state.dart' show ConnectionType;
 import '../../consts.dart'
-    show kCompactSessionWidth, kDesktopRemoteTabBarHeight;
+    show kCompactSessionWidth, kDesktopRemoteTabBarHeight, kWindowBorderWidth;
 import '../../models/terminal_copy_shortcut.dart';
+import '../../utils/platform_channel.dart';
 import 'main_window.dart';
 import 'menu.dart';
 
 Widget sessionTitleBar(BuildContext context, Widget bar) {
+  RdPlatformChannel.instance
+      .alignWindowButtons(kDesktopRemoteTabBarHeight, top: kWindowBorderWidth);
   final palette = CapyLinkMenu(context);
   final theme = palette.theme;
   return Theme(
@@ -34,7 +39,7 @@ Widget sessionTitleBar(BuildContext context, Widget bar) {
 }
 
 Widget sessionTab(Widget tab) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
       child: Material(
         color: Colors.transparent,
         borderRadius: capyButtonCorners,
@@ -42,6 +47,42 @@ Widget sessionTab(Widget tab) => Padding(
         child: tab,
       ),
     );
+
+Widget sessionConnectionIcon(BuildContext context, Widget icon, double size,
+    ConnectionType connection, String fingerprint) {
+  final secure = connection.secure.value;
+  final direct = connection.direct.value;
+  final description = getConnectionText(secure == ConnectionType.strSecure,
+      direct == ConnectionType.strDirect, connection.stream_type.value);
+  if (fingerprint.isEmpty) {
+    fingerprint = 'N/A';
+  } else if (fingerprint.length > 40) {
+    fingerprint =
+        '${fingerprint.substring(0, 39)}\n${fingerprint.substring(40)}';
+  }
+  return Tooltip(
+    message: '$description\n${translate('Fingerprint')}:\n$fingerprint',
+    child: SizedBox(
+      height: size + 4,
+      child: Stack(alignment: Alignment.centerLeft, children: [
+        icon,
+        Positioned(
+          right: 1,
+          bottom: 0,
+          child: Container(
+            padding: const EdgeInsets.all(1),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: Theme.of(context).scaffoldBackgroundColor,
+            ),
+            child: SvgPicture.asset('assets/$secure$direct.svg',
+                width: 11, height: 11),
+          ),
+        ),
+      ]),
+    ),
+  );
+}
 
 Widget sessionTitleAction(
     BuildContext context, IconData icon, String label, VoidCallback onPressed) {
@@ -54,16 +95,9 @@ Widget sessionTitleAction(
     padding: const EdgeInsetsDirectional.only(start: 6),
     child: TextButton.icon(
       onPressed: onPressed,
-      style: TextButton.styleFrom(
-        foregroundColor:
-            palette.dark ? Colors.white70 : const Color(0xff525866),
-        minimumSize: const Size(0, 28),
-        visualDensity: VisualDensity.standard,
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        shape: const RoundedRectangleBorder(borderRadius: capyButtonCorners),
-        textStyle: palette.theme.textTheme.bodyMedium?.copyWith(fontSize: 13),
-      ),
+      style: capyLinkStyle(
+          palette.dark ? Colors.white70 : const Color(0xff525866),
+          fontSize: 13),
       icon: Icon(icon, size: 18),
       label: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 128),

@@ -8,6 +8,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart' hide TabBarTheme;
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/consts.dart';
+import 'package:flutter_hbb/desktop/capylink_ui/main_window.dart'
+    show capyIconButton;
 import 'package:flutter_hbb/desktop/capylink_ui/menu.dart';
 import 'package:flutter_hbb/desktop/capylink_ui/session_dialog.dart';
 import 'package:flutter_hbb/desktop/capylink_ui/settings.dart';
@@ -1276,6 +1278,7 @@ class _TabState extends State<_Tab> with RestorationMixin {
     bool isSelected = widget.index == widget.selected;
     bool showDivider =
         widget.index != widget.selected - 1 && widget.index != widget.selected;
+    final leftInset = widget.tabType.isSession ? 14.0 : 10.0;
     RxBool hover = restoreHover.value.obs;
     return Ink(
       child: InkWell(
@@ -1316,7 +1319,7 @@ class _TabState extends State<_Tab> with RestorationMixin {
                                   tabSelected: isSelected,
                                   onClose: () => widget.onClose(),
                                 )))
-                          ])).paddingOnly(left: 10, right: 5),
+                          ])).paddingOnly(left: leftInset, right: 5),
                   Offstage(
                     offstage: !showDivider,
                     child: VerticalDivider(
@@ -1455,8 +1458,11 @@ class AddButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return sessionTitleAction(
-        context, Icons.add_link_rounded, 'New Connection', newConnection);
+    return capyIconButton(
+      tooltip: translate('New Connection'),
+      icon: Icons.add_rounded,
+      onPressed: newConnection,
+    );
   }
 }
 

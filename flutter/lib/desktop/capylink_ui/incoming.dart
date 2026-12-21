@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../common.dart';
 import '../../common/formatter/id_formatter.dart';
 import '../../models/server_model.dart';
+import '../../utils/platform_channel.dart';
 import 'detail_page.dart';
 import 'main_window.dart';
 
@@ -74,7 +75,9 @@ class IncomingPage extends StatelessWidget {
     return CapyLinkDetailPage(
       title: translate('Incoming connection'),
       navigation: const [],
-      child: Center(
+      child: Container(
+        alignment: Alignment.center,
+        padding: capyScrollPadding,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -187,9 +190,11 @@ class _IncomingHeaderState extends State<IncomingHeader> {
     final name = client.name.isEmpty ? id : client.name;
     final voice = client.incomingVoiceCall || client.inVoiceCall;
     final status = _status(context, client);
+    final top = isMacOS ? 32.0 : 18.0;
+    RdPlatformChannel.instance.alignWindowButtons(top);
     final header = Container(
       color: localPaneColor(context),
-      padding: EdgeInsets.fromLTRB(18, isMacOS ? 32 : 18, 18, 16),
+      padding: EdgeInsets.fromLTRB(18, top, 18, 16),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           buildAvatarWidget(

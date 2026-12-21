@@ -608,17 +608,22 @@ class ServerModel with ChangeNotifier {
   }
 
   void dismissBubble() {
+    // The window close button also runs while a request covers the chat.
+    if (pendingRequest != null) {
+      if (cmWindowReady.isCompleted) windowManager.minimize();
+      return;
+    }
     _bubbleId = null;
     parent.target?.chatModel.textController.clear();
     notifyListeners();
-    if (cmWindowReady.isCompleted) windowManager.minimize();
+    if (cmWindowReady.isCompleted) dismissCmWindow();
   }
 
   void _refreshCmWindow() {
     if (pendingRequest != null || bubbleClient != null) {
       showCmWindow();
     } else if (cmWindowReady.isCompleted) {
-      windowManager.minimize();
+      dismissCmWindow();
     }
   }
 

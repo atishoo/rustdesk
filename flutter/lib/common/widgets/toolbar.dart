@@ -8,6 +8,8 @@ import 'package:flutter_hbb/common/shared_state.dart';
 import 'package:flutter_hbb/common/widgets/dialog.dart';
 import 'package:flutter_hbb/common/widgets/login.dart';
 import 'package:flutter_hbb/consts.dart';
+import 'package:flutter_hbb/desktop/capylink_ui/main_window.dart';
+import 'package:flutter_hbb/desktop/capylink_ui/menu.dart';
 import 'package:flutter_hbb/desktop/capylink_ui/session_dialog.dart';
 import 'package:flutter_hbb/desktop/capylink_ui/settings.dart';
 import 'package:flutter_hbb/desktop/widgets/remote_toolbar.dart';
@@ -366,16 +368,20 @@ void showWaylandKeyboardInputWarningDialog(
                 // The optional help link must not interrupt consent.
               }
             },
-      style: TextButton.styleFrom(
-        foregroundColor:
-            isDesktop ? Theme.of(context).colorScheme.primary : Colors.blue,
-        padding: EdgeInsets.zero,
-        minimumSize: Size.zero,
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      ),
+      style: isDesktop
+          ? capyLinkStyle(CapyLinkMenu(context).accent,
+              padding: EdgeInsets.zero)
+          : TextButton.styleFrom(
+              foregroundColor: Colors.blue,
+              padding: EdgeInsets.zero,
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
       child: Text(
         translate('Why this happens'),
-        style: const TextStyle(decoration: TextDecoration.underline),
+        style: isDesktop
+            ? null
+            : const TextStyle(decoration: TextDecoration.underline),
       ),
     ).marginOnly(bottom: 6);
     final actions = [

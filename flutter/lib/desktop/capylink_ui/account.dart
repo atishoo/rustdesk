@@ -122,13 +122,8 @@ class _CapyLinkAccountState extends State<CapyLinkAccount> {
       ]));
     }
 
-    final link = TextButton.styleFrom(
-      foregroundColor: palette.accent,
-      shape: shape,
-      padding: const EdgeInsets.symmetric(horizontal: 10),
-      minimumSize: const Size(0, 32),
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-    );
+    final link = capyLinkStyle(palette.accent,
+        padding: const EdgeInsetsDirectional.only(start: 10));
     return FutureBuilder<AccountOverview>(
       future: overview,
       builder: (context, snapshot) {
@@ -167,9 +162,14 @@ class _CapyLinkAccountState extends State<CapyLinkAccount> {
                 backgroundColor: Colors.transparent,
                 shape: shape,
                 minimumSize: const Size(76, 32),
+                visualDensity: VisualDensity.standard,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                textStyle: theme.textTheme.bodyMedium
+                    ?.copyWith(height: 1.4, fontWeight: FontWeight.w500),
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                side: BorderSide(color: palette.inputBorder),
-                foregroundColor: theme.colorScheme.onSurface,
+                side: BorderSide(color: palette.danger),
+                foregroundColor: palette.danger,
               ),
               onPressed: widget.onLogout,
               child: Text(translate('Logout')),

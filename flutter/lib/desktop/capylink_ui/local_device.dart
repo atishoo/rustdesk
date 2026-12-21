@@ -17,6 +17,11 @@ import '../pages/server_page.dart' show ConnectionManager;
 import '../widgets/update_progress.dart';
 import 'main_window.dart';
 
+Color _localLinkColor(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark
+        ? const Color(0xff90c3ff)
+        : const Color(0xff0052b8);
+
 class LocalDevicePane extends StatefulWidget {
   final Widget help;
   final GlobalKey contentKey;
@@ -96,9 +101,10 @@ class _LocalDevicePaneState extends State<LocalDevicePane> {
               Flexible(child: Text(translate(message))),
             ]),
             if (stopped.value || (public && !bind.isIncomingOnly()))
-              InkWell(
-                mouseCursor: SystemMouseCursors.click,
-                onTap: () async {
+              TextButton(
+                style: capyLinkStyle(_localLinkColor(context),
+                    padding: EdgeInsets.zero),
+                onPressed: () async {
                   if (stopped.value) {
                     await start_service(true);
                   } else {
@@ -108,11 +114,8 @@ class _LocalDevicePaneState extends State<LocalDevicePane> {
                     }
                   }
                 },
-                child: Text(
-                    translate(
-                        stopped.value ? 'Start service' : 'setup_server_tip'),
-                    style:
-                        const TextStyle(decoration: TextDecoration.underline)),
+                child: Text(translate(
+                    stopped.value ? 'Start service' : 'setup_server_tip')),
               ),
           ],
         );
@@ -306,20 +309,19 @@ class LocalDeviceNotice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final accent = dark ? const Color(0xff90c3ff) : const Color(0xff0052b8);
+    final accent = _localLinkColor(context);
+    final style = capyLinkStyle(accent);
     final text = translate(message);
     final buttons =
         Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
       if (link != null)
         TextButton(
+            style: style,
             onPressed: () => launchUrlString(link!),
             child: Text(translate('Help'))),
       if (action != null)
         TextButton(
-          style: TextButton.styleFrom(
-              foregroundColor: accent,
-              minimumSize: const Size(0, 32),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+          style: style,
           onPressed: onPressed,
           child: Text(translate(action!)),
         ),

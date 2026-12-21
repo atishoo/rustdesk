@@ -39,6 +39,16 @@ class CapyLinkSessionDialog extends StatelessWidget {
     final palette = CapyLinkMenu(context);
     final color = error ? palette.danger : palette.accent;
     final session = manager?.session?.target;
+    final waitingForVideo = desktopType == DesktopType.remote ||
+        desktopType == DesktopType.viewCamera;
+    final connecting = session != null &&
+        (!session.ffiModel.pi.isSet.value ||
+            (waitingForVideo && session.ffiModel.waitForFirstImage.value));
+    final inlineAction = connecting &&
+        progress &&
+        children.isEmpty &&
+        actions.length == 1 &&
+        MediaQuery.sizeOf(context).width >= 520;
     // A qualified connection target can include a server key in its query.
     final target = formatID((session?.id ?? '').split('?').first);
     final dialog = CustomAlertDialog(
@@ -71,6 +81,11 @@ class CapyLinkSessionDialog extends StatelessWidget {
             ),
           ],
         ])),
+        if (inlineAction)
+          Padding(
+            padding: const EdgeInsetsDirectional.only(start: 16),
+            child: actions.single,
+          ),
         if (onCancel != null && onSubmit != null)
           capyIconButton(
             tooltip: translate('Close'),
@@ -109,19 +124,13 @@ class CapyLinkSessionDialog extends StatelessWidget {
               ],
             ]),
       ),
-      actions: actions,
+      actions: inlineAction ? null : actions,
       onSubmit: onSubmit,
       onCancel: onCancel,
     );
 
     // Leave the existing remote picture visible for in-session prompts.
-    final waitingForVideo = desktopType == DesktopType.remote ||
-        desktopType == DesktopType.viewCamera;
-    if (session == null ||
-        (session.ffiModel.pi.isSet.value &&
-            !(waitingForVideo && session.ffiModel.waitForFirstImage.value))) {
-      return dialog;
-    }
+    if (!connecting) return dialog;
     final sky = localPaneColor(context);
     return Stack(fit: StackFit.expand, children: [
       DecoratedBox(
@@ -133,20 +142,20 @@ class CapyLinkSessionDialog extends StatelessWidget {
               palette.dark ? const Color(0xff101923) : const Color(0xffeff8ff),
               sky
             ],
-            stops: const [0, .64],
+            stops: const [0, .58],
           ),
         ),
         child: LayoutBuilder(builder: (context, size) {
           final space = (size.maxWidth - width) / 2 - MyTheme.dialogPadding;
           if (space < 120) return const SizedBox.shrink();
-          final artworkWidth = min(space, min(330.0, size.maxHeight * .36));
+          final artworkWidth = min(space, min(330.0, size.maxHeight * .42));
           return Align(
             alignment: Alignment.bottomLeft,
             child: Container(
               foregroundDecoration: BoxDecoration(
                 gradient: LinearGradient(
                   colors: [sky.withAlpha(0), sky],
-                  stops: const [.76, 1],
+                  stops: const [.68, 1],
                 ),
               ),
               child: CapyLinkArtwork(width: artworkWidth),

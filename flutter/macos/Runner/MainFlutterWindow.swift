@@ -95,6 +95,40 @@ class MainFlutterWindow: NSWindow {
         }
     }
 
+    private let titlebarCenters = NSMapTable<NSView, NSNumber>.weakToStrongObjects()
+
+    private func setWindowButtonCenter(_ center: NSNumber, in window: NSWindow) {
+        guard let bar = window.standardWindowButton(.closeButton)?.superview?.superview,
+              bar.superview === window.contentView?.superview else { return }
+        if titlebarCenters.object(forKey: bar) == nil {
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(titlebarChanged(_:)),
+                name: NSView.frameDidChangeNotification, object: bar
+            )
+        }
+        titlebarCenters.setObject(center, forKey: bar)
+        alignTitlebar(bar)
+    }
+
+    @objc private func titlebarChanged(_ notification: Notification) {
+        guard let bar = notification.object as? NSView else { return }
+        // Let AppKit finish its layout before restoring the Flutter alignment.
+        DispatchQueue.main.async { [weak self, weak bar] in
+            if let bar { self?.alignTitlebar(bar) }
+        }
+    }
+
+    private func alignTitlebar(_ bar: NSView) {
+        guard let window = bar.window, !window.styleMask.contains(.fullScreen),
+              let center = titlebarCenters.object(forKey: bar),
+              let button = window.standardWindowButton(.closeButton) else { return }
+        let height = CGFloat(truncating: center) + button.convert(button.bounds, to: bar).midY
+        var frame = bar.frame
+        frame.origin.y = window.frame.height - height
+        frame.size.height = height
+        if bar.frame != frame { bar.frame = frame }
+    }
+
     override public func order(_ place: NSWindow.OrderingMode, relativeTo otherWin: Int) {
         super.order(place, relativeTo: otherWin)
         hiddenWindowAtLaunch()
@@ -208,6 +242,17 @@ class MainFlutterWindow: NSWindow {
         channel.setMethodCallHandler({
             (call, result) -> Void in
                 switch call.method {
+                case "setWindowButtonCenter":
+                    if let window = registrar.view?.window, let center = call.arguments as? NSNumber {
+                        self.setWindowButtonCenter(center, in: window)
+                    }
+                    result(nil)
+                case "showChatBubbleInactive":
+                    if let window = registrar.view?.window {
+                        if window.isMiniaturized { window.deminiaturize(nil) }
+                        window.orderFront(nil)
+                    }
+                    result(nil)
                 case "setWindowTheme":
                     let arg = call.arguments as! [String: Any]
                     let themeName = arg["themeName"] as? String

@@ -5,6 +5,8 @@ import 'package:dynamic_layouts/dynamic_layouts.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/consts.dart';
+import 'package:flutter_hbb/desktop/capylink_ui/main_window.dart'
+    show capyScrollPadding;
 import 'package:flutter_hbb/desktop/capylink_ui/peer_list.dart';
 import 'package:flutter_hbb/models/ab_model.dart';
 import 'package:flutter_hbb/models/peer_tab_model.dart';
@@ -67,6 +69,13 @@ RxList<RxString> get obslist => [peerSearchText, peerSort].obs;
 
 final peerSearchTextController =
     TextEditingController(text: peerSearchText.value);
+
+// Non-scrolling states need the same trailing space as the desktop peer list.
+Widget peerViewCenter({required Widget child}) => Container(
+      alignment: Alignment.center,
+      padding: isDesktop ? capyScrollPadding : null,
+      child: child,
+    );
 
 class _PeersView extends StatefulWidget {
   final Peers peers;
@@ -188,7 +197,7 @@ class _PeersViewState extends State<_PeersView>
       child: Consumer<Peers>(builder: (context, peers, child) {
         if (peers.peers.isEmpty) {
           gFFI.peerTabModel.setCurrentTabCachedPeers([]);
-          return Center(
+          return peerViewCenter(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
@@ -309,9 +318,7 @@ class _PeersViewState extends State<_PeersView>
             }
             return child;
           } else {
-            return const Center(
-              child: CircularProgressIndicator(),
-            );
+            return peerViewCenter(child: const CircularProgressIndicator());
           }
         },
         future: matchPeers(filters[0].value, filters[1].value, peers.peers),

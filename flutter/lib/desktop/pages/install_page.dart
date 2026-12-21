@@ -7,6 +7,7 @@ import 'package:flutter_hbb/desktop/widgets/install_directory_confirmation.dart'
 import 'package:flutter_hbb/desktop/widgets/tabbar_widget.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
+import 'package:flutter_hbb/utils/platform_channel.dart';
 import 'package:get/get.dart';
 import 'package:path/path.dart';
 import 'package:url_launcher/url_launcher_string.dart';
@@ -48,6 +49,7 @@ class _InstallPageState extends State<InstallPage> {
 
   @override
   Widget build(BuildContext context) {
+    RdPlatformChannel.instance.alignWindowButtons(capyMainTitleBarHeight);
     return DragToResizeArea(
       resizeEdgeSize: stateGlobal.resizeEdgeSize.value,
       enableResizeEdges: windowManagerEnableResizeEdges,
@@ -58,7 +60,7 @@ class _InstallPageState extends State<InstallPage> {
             if (!kUseCompatibleUiMode)
               LayoutBuilder(builder: (context, size) {
                 return SizedBox(
-                  height: 40,
+                  height: capyMainTitleBarHeight,
                   child: Row(children: [
                     Expanded(
                       child: dragRegion(Align(
@@ -164,11 +166,7 @@ class _InstallPageBodyState extends State<_InstallPageBody>
   Widget build(BuildContext context) {
     final palette = CapyLinkMenu(context);
     final secondary = sessionToolButton(secondary: palette);
-    final link = TextButton.styleFrom(
-      foregroundColor: palette.accent,
-      textStyle: palette.theme.textTheme.bodyMedium,
-      shape: const RoundedRectangleBorder(borderRadius: capyButtonCorners),
-    );
+    final link = capyLinkStyle(palette.accent);
     const agreementUrl = 'https://rustdesk.com/privacy.html';
     return Theme(
       data: palette.inputTheme,

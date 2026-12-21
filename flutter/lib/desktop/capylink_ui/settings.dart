@@ -305,7 +305,7 @@ class CapyLinkSettingsSelect extends StatelessWidget {
         );
       }
 
-      return MenuAnchor(
+      final menu = MenuAnchor(
         crossAxisUnconstrained: false,
         onOpen: () => WidgetsBinding.instance.addPostFrameCallback((_) {
           final selected = selectedKey.currentContext;
@@ -369,6 +369,7 @@ class CapyLinkSettingsSelect extends StatelessWidget {
           );
         },
       );
+      return ScrollbarTheme(data: palette.compactScrollbar, child: menu);
     });
   }
 }

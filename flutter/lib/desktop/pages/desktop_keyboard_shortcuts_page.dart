@@ -4,6 +4,7 @@ import '../../common.dart';
 import '../../common/widgets/keyboard_shortcuts/page_body.dart';
 import '../capylink_ui/detail_page.dart';
 import '../capylink_ui/main_window.dart';
+import '../capylink_ui/menu.dart';
 
 /// Desktop keeps the master toggles in General and opens this in its right pane.
 class DesktopKeyboardShortcutsPage extends StatefulWidget {
@@ -29,10 +30,11 @@ class _DesktopKeyboardShortcutsPageState
     );
     final back = widget.onBack;
     final reset = TextButton.icon(
-      style: TextButton.styleFrom(
-        foregroundColor: back == null
+      style: capyLinkStyle(
+        back == null
             ? AppBarTheme.of(context).titleTextStyle?.color ?? Colors.white
-            : null,
+            : CapyLinkMenu(context).accent,
+        padding: const EdgeInsetsDirectional.only(start: 10),
       ),
       onPressed: () => _bodyKey.currentState?.resetToDefaultsWithConfirm(),
       icon: const Icon(Icons.restore_rounded, size: 18),
@@ -50,7 +52,10 @@ class _DesktopKeyboardShortcutsPageState
       child: FocusScope(
         autofocus: true,
         child: Column(children: [
-          CapyLinkPageTitle(title, onBack: back, action: reset),
+          Padding(
+            padding: capyScrollPadding,
+            child: CapyLinkPageTitle(title, onBack: back, action: reset),
+          ),
           Expanded(child: body),
         ]),
       ),

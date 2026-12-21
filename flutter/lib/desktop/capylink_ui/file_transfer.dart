@@ -99,8 +99,8 @@ Widget transferQueue(BuildContext context, JobController controller) {
               ? _emptyJobs(palette)
               : ListView.builder(
                   primary: false,
-                  padding:
-                      const EdgeInsets.only(left: 12, right: 12, bottom: 12),
+                  padding: const EdgeInsetsDirectional.only(
+                      start: 8, end: capyScrollGutter, bottom: 12),
                   itemCount: jobs.length,
                   itemBuilder: (context, index) {
                     final job = jobs[index];
@@ -161,6 +161,7 @@ Widget incomingTransferLog(BuildContext context) {
       ? _emptyJobs(palette)
       : ListView.separated(
           primary: false,
+          padding: capyScrollPadding,
           itemCount: jobs.length,
           separatorBuilder: (_, __) =>
               Divider(height: 1, color: palette.border),
@@ -236,6 +237,20 @@ Widget _transferRow(
           : detail;
   progress = progress?.clamp(0.0, 1.0);
   final info = TextStyle(color: muted, fontSize: 12);
+  final summary = TextSpan(children: [
+    if (actions.isEmpty && action.isNotEmpty)
+      TextSpan(text: '${translate(action)}  ', style: TextStyle(color: color)),
+    if (progress == null && label.isNotEmpty)
+      TextSpan(
+          text: '$label  ',
+          style: TextStyle(
+              color: failed
+                  ? palette.danger
+                  : state == JobState.done && error.isEmpty
+                      ? green
+                      : muted)),
+    TextSpan(text: message),
+  ]);
   return Padding(
       padding: const EdgeInsets.fromLTRB(12, 10, 8, 14),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -257,26 +272,12 @@ Widget _transferRow(
         const SizedBox(height: 4),
         Padding(
             padding: const EdgeInsets.only(right: 5),
-            child: Row(children: [
-              if (actions.isEmpty && action.isNotEmpty)
-                Text('${translate(action)}  ',
-                    style: info.copyWith(color: color)),
-              if (progress == null && label.isNotEmpty)
-                Text('$label  ',
-                    style: info.copyWith(
-                        color: failed
-                            ? palette.danger
-                            : state == JobState.done && error.isEmpty
-                                ? green
-                                : muted)),
-              Expanded(
-                  child: Tooltip(
-                      message: message,
-                      child: Text(message,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: info))),
-            ])),
+            child: Tooltip(
+                message: summary.toPlainText().trim(),
+                child: Text.rich(summary,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: info))),
         if (progress != null) ...[
           const SizedBox(height: 11),
           Padding(

@@ -383,7 +383,8 @@ class _TunnelMappingsState extends State<TunnelMappings> {
     const widths = [4, 3, 5, 3, 4];
     return Container(
       height: heading ? 42 : 54,
-      padding: const EdgeInsetsDirectional.only(start: 20, end: 10),
+      padding:
+          const EdgeInsetsDirectional.only(start: 20, end: capyScrollGutter),
       decoration: BoxDecoration(
           color: heading
               ? (palette.dark ? Colors.white10 : const Color(0xfff3f5f8))

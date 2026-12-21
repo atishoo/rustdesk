@@ -6,6 +6,7 @@ import 'package:get/get.dart';
 import 'package:provider/provider.dart';
 
 import '../../desktop/capylink_ui/chat.dart';
+import '../../desktop/capylink_ui/main_window.dart' show capyScrollGutter;
 import '../../mobile/pages/home_page.dart';
 
 enum ChatPageType {
@@ -114,6 +115,9 @@ class ChatPage extends StatelessWidget implements PageShape {
             return Stack(
               children: [
                 LayoutBuilder(builder: (context, constraints) {
+                  final messageWidth =
+                      constraints.maxWidth * (compact ? .82 : .7);
+                  final sideSpace = (constraints.maxWidth - messageWidth) / 2;
                   final chat = DashChat(
                     onSend: chatModel.send,
                     currentUser: chatModel.me,
@@ -186,8 +190,9 @@ class ChatPage extends StatelessWidget implements PageShape {
                       showOtherUsersAvatar: false,
                       showOtherUsersName: false,
                       textColor: Colors.white,
-                      spaceWhenAvatarIsHidden: floating ? 12 : 10,
-                      maxWidth: constraints.maxWidth * (compact ? .82 : .7),
+                      spaceWhenAvatarIsHidden:
+                          panel ? sideSpace.clamp(0.0, capyScrollGutter) : 10,
+                      maxWidth: messageWidth,
                       messagePadding: panel
                           ? EdgeInsets.symmetric(
                               horizontal: 12, vertical: floating ? 9 : 7)

@@ -16,6 +16,18 @@ class RdPlatformChannel {
   final MethodChannel _hostMethodChannel =
       MethodChannel("org.capylink.capylink/host");
 
+  // Each desktop window runs its own isolate. Only a change in the header
+  // geometry needs to cross the platform channel.
+  double? _windowButtonCenter;
+
+  void alignWindowButtons(double height, {double top = 0}) {
+    if (!isMacOS) return;
+    final center = top + height / 2;
+    if (_windowButtonCenter == center) return;
+    _windowButtonCenter = center;
+    _hostMethodChannel.invokeMethod<void>('setWindowButtonCenter', center);
+  }
+
   Future<void> showMinimizedInactive() =>
       _hostMethodChannel.invokeMethod('showMinimizedInactive');
 
@@ -41,7 +53,7 @@ class RdPlatformChannel {
     // No debug output; this call is too chatty.
 
     bool? result = await _hostMethodChannel
-      .invokeMethod("bumpMouse", {"dx": dx, "dy": dy});
+        .invokeMethod("bumpMouse", {"dx": dx, "dy": dy});
 
     return result ?? false;
   }

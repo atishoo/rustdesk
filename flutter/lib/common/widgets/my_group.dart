@@ -13,16 +13,14 @@ class MyGroup extends StatelessWidget {
   Widget build(BuildContext context) {
     return Obx(() {
       if (!gFFI.userModel.isLogin) {
-        return Center(
+        return peerViewCenter(
             child: ElevatedButton(
                 onPressed: loginDialog, child: Text(translate("Login"))));
       } else if (gFFI.userModel.networkError.isNotEmpty) {
-        return netWorkErrorWidget();
+        return peerViewCenter(child: netWorkErrorWidget());
       } else if (gFFI.groupModel.groupLoading.value &&
           gFFI.groupModel.peers.isEmpty) {
-        return const Center(
-          child: CircularProgressIndicator(),
-        );
+        return peerViewCenter(child: const CircularProgressIndicator());
       }
       return Column(
         children: [

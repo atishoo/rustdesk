@@ -29,7 +29,8 @@ import '../../common/widgets/dialog.dart';
 import '../../common/widgets/login.dart';
 import '../capylink_ui/account.dart';
 import '../capylink_ui/detail_page.dart';
-import '../capylink_ui/main_window.dart' show capyButtonCorners;
+import '../capylink_ui/main_window.dart'
+    show capyButtonCorners, capyLinkStyle, capyScrollPadding;
 import '../capylink_ui/menu.dart';
 import '../capylink_ui/peer_dialog.dart';
 import '../capylink_ui/settings.dart';
@@ -316,8 +317,11 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
     );
     if (isDesktop) {
       final content = Column(children: [
-        Obx(() => CapyLinkPageTitle(translate(
-            tabs.firstWhere((tab) => tab.key == selectedTab.value).label))),
+        Padding(
+          padding: capyScrollPadding,
+          child: Obx(() => CapyLinkPageTitle(translate(
+              tabs.firstWhere((tab) => tab.key == selectedTab.value).label))),
+        ),
         Expanded(child: pages),
       ]);
       return _buildBlock(CapyLinkDetailPage(
@@ -887,6 +891,23 @@ class _GeneralState extends State<_General> {
 
   Widget record(BuildContext context) {
     final showRootDir = isWindows && bind.mainIsInstalled();
+    Widget directory(String path, bool exists) {
+      final label = Text(path, softWrap: true);
+      return Expanded(
+        child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: exists
+              ? TextButton(
+                  style: capyLinkStyle(CapyLinkMenu(context).accent,
+                      padding: EdgeInsets.zero),
+                  onPressed: () => launchUrl(Uri.file(path)),
+                  child: label,
+                )
+              : label,
+        ).marginOnly(left: 10),
+      );
+    }
+
     return futureBuilder(future: () async {
       String user_dir = bind.mainVideoSaveDirectory(root: false);
       String root_dir =
@@ -919,20 +940,7 @@ class _GeneralState extends State<_General> {
             children: [
               Text(
                   '${translate(bind.isIncomingOnly() ? "Directory" : "Incoming")}:'),
-              Expanded(
-                child: GestureDetector(
-                    onTap: root_dir_exists
-                        ? () => launchUrl(Uri.file(root_dir))
-                        : null,
-                    child: Text(
-                      root_dir,
-                      softWrap: true,
-                      style: root_dir_exists
-                          ? const TextStyle(
-                              decoration: TextDecoration.underline)
-                          : null,
-                    )).marginOnly(left: 10),
-              ),
+              directory(root_dir, root_dir_exists),
             ],
           ).marginOnly(left: _kContentHMargin),
         if (!(showRootDir && bind.isIncomingOnly()))
@@ -940,20 +948,7 @@ class _GeneralState extends State<_General> {
             children: [
               Text(
                   '${translate((showRootDir && !bind.isOutgoingOnly()) ? "Outgoing" : "Directory")}:'),
-              Expanded(
-                child: GestureDetector(
-                    onTap: user_dir_exists
-                        ? () => launchUrl(Uri.file(user_dir))
-                        : null,
-                    child: Text(
-                      user_dir,
-                      softWrap: true,
-                      style: user_dir_exists
-                          ? const TextStyle(
-                              decoration: TextDecoration.underline)
-                          : null,
-                    )).marginOnly(left: 10),
-              ),
+              directory(user_dir, user_dir_exists),
               ElevatedButton(
                       onPressed: isOptionFixed(kOptionVideoSaveDirectory)
                           ? null
@@ -2313,30 +2308,34 @@ class _AboutState extends State<_About> {
       final notice =
           'Copyright © ${DateTime.now().year} Purslane Tech Pte. Ltd.\n${data['license']}'
               .trimRight();
-      final accent = CapyLinkMenu(context).accent;
+      final linkStyle = capyLinkStyle(CapyLinkMenu(context).accent,
+          padding: const EdgeInsets.symmetric(vertical: 10));
       final links = [
         for (final link in const {
           'Privacy Statement': 'https://rustdesk.com/privacy.html',
           'Website': 'https://rustdesk.com',
         }.entries)
-          InkWell(
-            mouseCursor: SystemMouseCursors.click,
-            onTap: () => launchUrlString(link.value),
-            child: Padding(
-              padding: EdgeInsets.symmetric(vertical: isDesktop ? 10 : 4),
-              child: isDesktop
-                  ? Row(mainAxisSize: MainAxisSize.min, children: [
-                      Flexible(
-                          child: Text(translate(link.key),
-                              style: TextStyle(color: accent))),
-                      const SizedBox(width: 4),
-                      Icon(Icons.open_in_new_rounded, size: 15, color: accent),
-                    ])
-                  : Text(translate(link.key),
-                      style: const TextStyle(
-                          decoration: TextDecoration.underline)),
+          if (isDesktop)
+            TextButton(
+              style: linkStyle,
+              onPressed: () => launchUrlString(link.value),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Flexible(child: Text(translate(link.key))),
+                const SizedBox(width: 4),
+                const Icon(Icons.open_in_new_rounded, size: 15),
+              ]),
+            )
+          else
+            InkWell(
+              mouseCursor: SystemMouseCursors.click,
+              onTap: () => launchUrlString(link.value),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Text(translate(link.key),
+                    style:
+                        const TextStyle(decoration: TextDecoration.underline)),
+              ),
             ),
-          ),
       ];
       return SingleChildScrollView(
         controller: ScrollController(),

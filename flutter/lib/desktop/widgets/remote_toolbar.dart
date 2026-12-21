@@ -809,13 +809,13 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
       surfaceTintColor: Colors.transparent,
       shape: palette.shape.copyWith(borderRadius: _dockBorderRadius(edge)),
       clipBehavior: Clip.antiAlias,
-      child: SingleChildScrollView(
-        scrollDirection: innerAxis,
-        padding: isHorizontal
-            ? const EdgeInsets.symmetric(horizontal: 5, vertical: 4)
-            : const EdgeInsets.symmetric(horizontal: 4, vertical: 5),
-        child: Theme(
-          data: palette.toolbarTheme,
+      child: Theme(
+        data: palette.toolbarTheme,
+        child: SingleChildScrollView(
+          scrollDirection: innerAxis,
+          padding: isHorizontal
+              ? const EdgeInsets.symmetric(horizontal: 5, vertical: 4)
+              : const EdgeInsets.symmetric(horizontal: 4, vertical: 5),
           child: Provider<_ToolbarEdge>.value(
             value: edge,
             child: Flex(

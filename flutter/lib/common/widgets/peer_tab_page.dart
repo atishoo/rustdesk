@@ -8,6 +8,8 @@ import 'package:flutter_hbb/common/widgets/my_group.dart';
 import 'package:flutter_hbb/common/widgets/peers_view.dart';
 import 'package:flutter_hbb/common/widgets/peer_card.dart';
 import 'package:flutter_hbb/consts.dart';
+import 'package:flutter_hbb/desktop/capylink_ui/main_window.dart'
+    show capyScrollGutter, capyScrollPadding;
 import 'package:flutter_hbb/desktop/capylink_ui/menu.dart';
 import 'package:flutter_hbb/desktop/capylink_ui/peer_list.dart';
 import 'package:flutter_hbb/desktop/widgets/popup_menu.dart';
@@ -114,9 +116,11 @@ class _PeerTabPageState extends State<PeerTabPage>
         Obx(() => SizedBox(
               height: isDesktop ? 46 : 32,
               child: Container(
-                padding: stateGlobal.isPortrait.isTrue
-                    ? EdgeInsets.symmetric(horizontal: 2)
-                    : null,
+                padding: isDesktop
+                    ? capyScrollPadding
+                    : stateGlobal.isPortrait.isTrue
+                        ? const EdgeInsets.symmetric(horizontal: 2)
+                        : const EdgeInsets.only(right: 12),
                 child: selectionWrap(Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
@@ -130,9 +134,8 @@ class _PeerTabPageState extends State<PeerTabPage>
                   ],
                 )),
               ),
-            ).paddingOnly(
-                right: isDesktop || stateGlobal.isPortrait.isTrue ? 0 : 12)),
-        if (isDesktop) const Divider(height: 1),
+            )),
+        if (isDesktop) const Divider(height: 1, endIndent: capyScrollGutter),
         _createPeersView(),
       ],
     );

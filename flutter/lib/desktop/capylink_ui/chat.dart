@@ -2,6 +2,7 @@ import 'package:dash_chat_2/dash_chat_2.dart';
 import 'package:flutter/material.dart';
 
 import '../../common.dart';
+import '../../utils/platform_channel.dart';
 import '../widgets/tabbar_widget.dart';
 import 'main_window.dart';
 
@@ -52,12 +53,14 @@ class DesktopChatHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final popup = desktopType == DesktopType.cm;
+    final height = popup ? 44.0 : kToolbarHeight;
+    if (popup) RdPlatformChannel.instance.alignWindowButtons(height);
     final dark = Theme.of(context).brightness == Brightness.dark;
     final ink = dark ? Colors.white : const Color(0xff0a213e);
     return Material(
       color: localPaneColor(context),
       child: Ink(
-        height: popup ? 44 : kToolbarHeight,
+        height: height,
         decoration: BoxDecoration(
           gradient: popup
               ? null

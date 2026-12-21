@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_hbb/desktop/capylink_ui/main_window.dart'
+    show capyLinkStyle;
 
 const _statusFontSize = 12.0;
 const _statusSpacing = 4.0;
@@ -88,8 +90,6 @@ class _OidcAuthFallbackState extends State<_OidcAuthFallback> {
         ? Colors.blue.shade300
         : Colors.blue.shade800;
     final isTouchPlatform = _touchPlatforms.contains(theme.platform);
-    final actionSize =
-        isTouchPlatform ? kMinInteractiveDimension : _desktopActionSize;
     final urlStyle =
         DefaultTextStyle.of(context).style.copyWith(fontSize: _statusFontSize);
     return Column(
@@ -102,7 +102,7 @@ class _OidcAuthFallbackState extends State<_OidcAuthFallback> {
         ),
         Padding(
           padding: const EdgeInsets.only(top: _statusSpacing),
-          child: _buildUrl(urlStyle, linkColor, actionSize),
+          child: _buildUrl(urlStyle, linkColor, isTouchPlatform),
         ),
       ],
     );
@@ -113,27 +113,35 @@ class _OidcAuthFallbackState extends State<_OidcAuthFallback> {
     widget.onCopy?.call();
   }
 
-  Widget _buildUrl(TextStyle urlStyle, Color linkColor, double actionSize) {
+  Widget _buildUrl(TextStyle urlStyle, Color linkColor, bool isTouchPlatform) {
+    final actionSize =
+        isTouchPlatform ? kMinInteractiveDimension : _desktopActionSize;
+    final minimumSize = Size(0, actionSize);
     final collapsedUrl = SizedBox(
       width: double.infinity,
       child: TextButton(
-        style: TextButton.styleFrom(
-          foregroundColor: linkColor,
-          minimumSize: Size(0, actionSize),
-          padding: EdgeInsets.zero,
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          visualDensity: VisualDensity.standard,
-        ),
+        style: isTouchPlatform
+            ? TextButton.styleFrom(
+                foregroundColor: linkColor,
+                minimumSize: minimumSize,
+                padding: EdgeInsets.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                visualDensity: VisualDensity.standard,
+              )
+            : capyLinkStyle(linkColor,
+                fontSize: _statusFontSize,
+                minimumSize: minimumSize,
+                padding: EdgeInsets.zero),
         onPressed: _copyAndExpand,
         child: Text(
           widget.authUrl,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           softWrap: false,
-          style: urlStyle.copyWith(
-            color: linkColor,
-            decoration: TextDecoration.underline,
-          ),
+          style: isTouchPlatform
+              ? urlStyle.copyWith(
+                  color: linkColor, decoration: TextDecoration.underline)
+              : null,
         ),
       ),
     );

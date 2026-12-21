@@ -147,8 +147,7 @@ class _SystemPermissionsState extends State<SystemPermissions>
           title: translate('Remote desktop'),
           action: Row(mainAxisSize: MainAxisSize.min, children: [
             TextButton.icon(
-              style: TextButton.styleFrom(
-                  textStyle: palette.theme.textTheme.bodyMedium),
+              style: capyLinkStyle(palette.accent),
               onPressed: () =>
                   launchUrl(Uri.parse(translate('doc_mac_permission'))),
               icon: const Icon(Icons.help_outline_rounded, size: 17),

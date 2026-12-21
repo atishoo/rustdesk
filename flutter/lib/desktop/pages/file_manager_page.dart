@@ -290,11 +290,15 @@ class _FileManagerViewState extends State<FileManagerView> {
   Widget build(BuildContext context) {
     final palette = CapyLinkMenu(context);
     return LayoutBuilder(builder: (context, box) {
-      _handleColumnProportions(max(1, box.maxWidth - 41));
+      // Two panel margins and three 3px column dividers.
+      _handleColumnProportions(max(1, box.maxWidth - 2 * capyScrollGutter - 9));
       return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
+        padding: const EdgeInsetsDirectional.only(start: capyScrollGutter),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          headTools(palette, compact: !isWeb && box.maxWidth < 354),
+          Padding(
+            padding: capyScrollPadding,
+            child: headTools(palette, compact: !isWeb && box.maxWidth < 354),
+          ),
           Expanded(
               child: MouseRegion(
             onEnter: (_) {
@@ -307,7 +311,8 @@ class _FileManagerViewState extends State<FileManagerView> {
               child: _buildFileList(context, _fileListScrollController),
             ),
           )),
-          Divider(height: 1, color: palette.border),
+          Divider(
+              height: 1, endIndent: capyScrollGutter, color: palette.border),
           SizedBox(
               height: 38,
               child: Obx(() {
@@ -321,6 +326,7 @@ class _FileManagerViewState extends State<FileManagerView> {
                   if (n > 0)
                     Text('${translate('Selected')}  $n',
                         style: TextStyle(fontSize: 12, color: palette.accent)),
+                  const SizedBox(width: capyScrollGutter),
                 ]);
               })),
         ]),
@@ -651,12 +657,15 @@ class _FileManagerViewState extends State<FileManagerView> {
       onNext: (buffer) => _jumpToEntry(buffer, next: true),
       onSearch: (buffer) => _jumpToEntry(buffer),
       child: Column(children: [
-        _buildFileBrowserHeader(context),
+        Padding(
+            padding: capyScrollPadding,
+            child: _buildFileBrowserHeader(context)),
         Expanded(child: Obx(() {
           final entries = _filteredEntries();
           return Stack(children: [
             ListView.builder(
                 controller: scrollController,
+                padding: capyScrollPadding,
                 itemExtent: kDesktopFileTransferRowHeight,
                 itemCount: entries.length,
                 itemBuilder: (context, index) {
@@ -755,22 +764,24 @@ class _FileManagerViewState extends State<FileManagerView> {
                   });
                 }),
             if (entries.isEmpty)
-              Center(
+              Container(
+                  padding: capyScrollPadding,
+                  alignment: Alignment.center,
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
-                Icon(
-                    _searchText.isEmpty
-                        ? Icons.folder_open_rounded
-                        : Icons.search_off_rounded,
-                    color: palette.inputBorder,
-                    size: 40),
-                const SizedBox(height: 8),
-                Text(
-                    translate(_searchText.isEmpty
-                        ? 'Empty Directory'
-                        : 'No matching files'),
-                    style:
-                        TextStyle(fontSize: 13, color: transferMuted(palette))),
-              ])),
+                    Icon(
+                        _searchText.isEmpty
+                            ? Icons.folder_open_rounded
+                            : Icons.search_off_rounded,
+                        color: palette.inputBorder,
+                        size: 40),
+                    const SizedBox(height: 8),
+                    Text(
+                        translate(_searchText.isEmpty
+                            ? 'Empty Directory'
+                            : 'No matching files'),
+                        style: TextStyle(
+                            fontSize: 13, color: transferMuted(palette))),
+                  ])),
           ]);
         })),
       ]),
@@ -1113,17 +1124,13 @@ class _FileManagerViewState extends State<FileManagerView> {
       for (int i = 0; i < parts.length; i++)
         BreadCrumbItem(
             content: TextButton(
-          style: TextButton.styleFrom(
-              shape:
-                  const RoundedRectangleBorder(borderRadius: capyButtonCorners),
-              foregroundColor: i == parts.length - 1
-                  ? palette.theme.colorScheme.onSurface
+          style: capyLinkStyle(
+              i == parts.length - 1
+                  ? (palette.dark ? Colors.white : Colors.black87)
                   : transferMuted(palette),
               padding: const EdgeInsets.symmetric(horizontal: 5),
-              minimumSize: const Size(20, 26),
-              textStyle:
-                  palette.theme.textTheme.bodyMedium?.copyWith(fontSize: 13),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+              minimumSize: const Size(20, 30),
+              fontSize: 13),
           onPressed: i == parts.length - 1
               ? () => _openLocation(LocationStatus.pathLocation)
               : () => onPressed(parts.sublist(0, i + 1)),

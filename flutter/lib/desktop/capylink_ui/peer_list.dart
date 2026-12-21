@@ -6,6 +6,7 @@ import '../../common/widgets/peer_card.dart' show PeerUiType;
 import '../../consts.dart';
 import '../../models/peer_model.dart';
 import '../../models/peer_tab_model.dart';
+import 'main_window.dart';
 
 class CapyLinkPeerTabs extends StatelessWidget {
   final PeerTabModel model;
@@ -113,7 +114,8 @@ class CapyLinkPeerGrid extends StatelessWidget {
       const gap = 12.0;
       final minWidth = large ? 184.0 : 220.0;
       final textHeight = MediaQuery.textScalerOf(context).scale(54);
-      final columns = ((size.maxWidth + gap) / (minWidth + gap)).floor();
+      final columns =
+          ((size.maxWidth - capyScrollGutter + gap) / (minWidth + gap)).floor();
       return GridView.builder(
         padding: EdgeInsets.zero,
         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(

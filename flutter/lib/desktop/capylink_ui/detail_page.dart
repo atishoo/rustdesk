@@ -72,7 +72,7 @@ class CapyLinkDetailPage extends StatelessWidget {
     final dark = Theme.of(context).brightness == Brightness.dark;
     return LayoutBuilder(builder: (context, size) {
       final width = detailPaneWidth(size.maxWidth);
-      final gutter = (size.maxWidth * .03).clamp(16.0, 40.0);
+      final gutter = (size.maxWidth * .03).clamp(capyScrollGutter, 40.0);
       final panels =
           Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         SizedBox(
@@ -118,8 +118,12 @@ class CapyLinkDetailPage extends StatelessWidget {
         ),
         Expanded(
           child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: gutter),
-            child: child,
+            padding: EdgeInsetsDirectional.only(
+                start: gutter, end: gutter - capyScrollGutter),
+            child: ScrollConfiguration(
+              behavior: const CapyLinkScrollBehavior(),
+              child: child,
+            ),
           ),
         ),
       ]);

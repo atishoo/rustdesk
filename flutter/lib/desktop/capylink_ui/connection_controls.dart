@@ -31,7 +31,7 @@ class ConnectionControls extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(builder: (context, size) {
       final compact = size.maxHeight < 530 || size.maxWidth < 460;
-      final inset = (size.maxWidth * .044).clamp(12.0, 40.0);
+      final inset = (size.maxWidth * .044).clamp(capyScrollGutter, 40.0);
       final button = Material(
         color: MyTheme.accent,
         borderRadius: capyButtonCorners,
@@ -64,7 +64,8 @@ class ConnectionControls extends StatelessWidget {
             ]),
       );
       return Padding(
-        padding: EdgeInsets.symmetric(horizontal: inset),
+        padding: EdgeInsetsDirectional.only(
+            start: inset, end: inset - capyScrollGutter),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           SizedBox(height: compact ? 4 : 19),
           Row(children: [
@@ -82,6 +83,7 @@ class ConnectionControls extends StatelessWidget {
               child: Icon(Icons.help_outline,
                   size: 16, color: Theme.of(context).hintColor),
             ),
+            const SizedBox(width: capyScrollGutter),
           ]),
           SizedBox(height: compact ? 10 : 19),
           SizedBox(
@@ -96,21 +98,29 @@ class ConnectionControls extends StatelessWidget {
                 ),
               ),
               SizedBox(width: compact ? 8 : 14),
-              button,
+              Padding(padding: capyScrollPadding, child: button),
             ]),
           ),
           SizedBox(height: compact ? 12 : 33),
-          Expanded(child: PeerTabPage()),
-          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-            const Flexible(child: UpdateNotice()),
-            if (!bind.isOutgoingOnly())
-              const Expanded(
-                child: Padding(
-                  padding: EdgeInsets.symmetric(vertical: 8),
-                  child: IncomingConnections(),
-                ),
-              ),
-          ]),
+          const Expanded(
+            child: ScrollConfiguration(
+                behavior: CapyLinkScrollBehavior(), child: PeerTabPage()),
+          ),
+          Padding(
+            padding: capyScrollPadding,
+            child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Flexible(child: UpdateNotice()),
+                  if (!bind.isOutgoingOnly())
+                    const Expanded(
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(vertical: 8),
+                        child: IncomingConnections(),
+                      ),
+                    ),
+                ]),
+          ),
         ]),
       );
     });
@@ -258,13 +268,16 @@ class ConnectionSuggestions extends StatelessWidget {
                 : ConstrainedBox(
                     constraints:
                         const BoxConstraints(maxHeight: rowHeight * 5 + 12),
-                    child: ListView.builder(
-                      key: ValueKey(query),
-                      primary: false,
-                      shrinkWrap: true,
-                      padding: const EdgeInsets.all(6),
-                      itemCount: peers.length,
-                      itemBuilder: item,
+                    child: ScrollbarTheme(
+                      data: popup.compactScrollbar,
+                      child: ListView.builder(
+                        key: ValueKey(query),
+                        primary: false,
+                        shrinkWrap: true,
+                        padding: const EdgeInsets.all(6),
+                        itemCount: peers.length,
+                        itemBuilder: item,
+                      ),
                     ),
                   ),
           ),

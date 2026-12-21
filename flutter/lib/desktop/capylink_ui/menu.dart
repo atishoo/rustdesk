@@ -70,11 +70,17 @@ class CapyLinkMenu {
         shape: shape,
       );
 
+  // Fit the entire track in the 6px inset around desktop menu items.
+  ScrollbarThemeData get compactScrollbar => theme.scrollbarTheme.copyWith(
+        thickness: const WidgetStatePropertyAll(4.0),
+        crossAxisMargin: 1,
+      );
+
   Widget wrap(Widget menu) => PopupMenuTheme(
         data: surface,
         child: DividerTheme(
           data: DividerThemeData(color: border, indent: 12, endIndent: 12),
-          child: menu,
+          child: ScrollbarTheme(data: compactScrollbar, child: menu),
         ),
       );
 

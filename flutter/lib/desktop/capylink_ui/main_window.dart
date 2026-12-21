@@ -5,10 +5,62 @@ import 'package:get/get.dart';
 import '../../common.dart';
 import '../../consts.dart';
 import '../../models/platform_model.dart';
+import '../../utils/platform_channel.dart';
 import '../widgets/tabbar_widget.dart';
 
 const capyButtonRadius = 4.0;
+const capyMainTitleBarHeight = 40.0;
 const capyButtonCorners = BorderRadius.all(Radius.circular(capyButtonRadius));
+
+// Keep the desktop scrollbar and its track in the panel's existing margin.
+const capyScrollGutter = 16.0;
+const capyScrollPadding = EdgeInsetsDirectional.only(end: capyScrollGutter);
+
+class CapyLinkScrollBehavior extends MaterialScrollBehavior {
+  const CapyLinkScrollBehavior();
+
+  @override
+  Widget buildScrollbar(
+      BuildContext context, Widget child, ScrollableDetails details) {
+    if (axisDirectionToAxis(details.direction) == Axis.vertical) {
+      child = Padding(
+        padding: capyScrollPadding,
+        // Nested fields and chat history have their own layout.
+        child: ScrollConfiguration(
+            behavior: const MaterialScrollBehavior(), child: child),
+      );
+    }
+    return super.buildScrollbar(context, child, details);
+  }
+}
+
+ButtonStyle capyLinkStyle(
+  Color color, {
+  EdgeInsetsGeometry padding = const EdgeInsets.symmetric(horizontal: 8),
+  double fontSize = 14,
+  Size minimumSize = const Size(0, 32),
+}) {
+  return ButtonStyle(
+    overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+    foregroundColor: WidgetStateProperty.resolveWith((states) {
+      if (states.contains(WidgetState.disabled)) return null;
+      if (states.contains(WidgetState.hovered) ||
+          states.contains(WidgetState.pressed)) {
+        return Color.lerp(color, Colors.black, .2);
+      }
+      if (states.contains(WidgetState.focused)) {
+        return Color.lerp(color, Colors.black, .1);
+      }
+      return color;
+    }),
+    textStyle: WidgetStatePropertyAll(TextStyle(
+        fontSize: fontSize, height: 1.25, decoration: TextDecoration.none)),
+    padding: WidgetStatePropertyAll(padding),
+    minimumSize: WidgetStatePropertyAll(minimumSize),
+    visualDensity: VisualDensity.standard,
+    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+  );
+}
 
 IconButton capyIconButton({
   required String tooltip,
@@ -122,6 +174,10 @@ class CapyLinkWindow extends StatelessWidget {
         final state = controller.state.value;
         final home = state.selected == 0;
         final current = state.selectedTabInfo;
+        final titleBarHeight = home && incomingOnly
+            ? kDesktopTabBarHeight
+            : capyMainTitleBarHeight;
+        RdPlatformChannel.instance.alignWindowButtons(titleBarHeight);
 
         void back() {
           if (home) return;
@@ -150,7 +206,7 @@ class CapyLinkWindow extends StatelessWidget {
               autofocus: true,
               child: Column(children: [
                 SizedBox(
-                  height: home && incomingOnly ? kDesktopTabBarHeight : 40,
+                  height: titleBarHeight,
                   child: Row(children: [
                     if (isMacOS) const SizedBox(width: 78),
                     if (!home)
@@ -161,12 +217,10 @@ class CapyLinkWindow extends StatelessWidget {
                           child: TextButton.icon(
                             autofocus: true,
                             onPressed: back,
-                            style: TextButton.styleFrom(
-                              foregroundColor:
-                                  theme.brightness == Brightness.dark
-                                      ? Colors.white
-                                      : const Color(0xff0a213e),
-                            ),
+                            style: capyLinkStyle(
+                                theme.brightness == Brightness.dark
+                                    ? Colors.white
+                                    : const Color(0xff0a213e)),
                             icon:
                                 const Icon(Icons.arrow_back_rounded, size: 19),
                             label: ConstrainedBox(

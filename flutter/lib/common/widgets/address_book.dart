@@ -42,11 +42,11 @@ class _AddressBookState extends State<AddressBook> {
   @override
   Widget build(BuildContext context) => Obx(() {
         if (!gFFI.userModel.isLogin) {
-          return Center(
+          return peerViewCenter(
               child: ElevatedButton(
                   onPressed: loginDialog, child: Text(translate("Login"))));
         } else if (gFFI.userModel.networkError.isNotEmpty) {
-          return netWorkErrorWidget();
+          return peerViewCenter(child: netWorkErrorWidget());
         } else {
           return Column(
             children: [
