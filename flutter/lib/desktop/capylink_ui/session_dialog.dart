@@ -185,7 +185,7 @@ Widget capyLinkSessionChoice(
       mouseCursor: WidgetStateMouseCursor.clickable,
       onTap: onChanged == null ? null : () => onChanged(value),
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
+        padding: capyOptionPadding.copyWith(top: 8, bottom: 8),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Radio<String>(
             value: value,

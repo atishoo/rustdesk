@@ -126,8 +126,8 @@ class _SystemPermissionsState extends State<SystemPermissions>
                 visualDensity: VisualDensity.standard,
                 padding:
                     const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                textStyle: palette.theme.textTheme.bodyMedium
-                    ?.copyWith(height: 1.4, fontWeight: FontWeight.w500),
+                textStyle:
+                    capyButtonTextStyle(context, fontWeight: FontWeight.w500),
                 foregroundColor: palette.accent,
                 backgroundColor: palette.highlight,
                 shape: const RoundedRectangleBorder(

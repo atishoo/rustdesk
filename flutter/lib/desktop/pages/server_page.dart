@@ -711,6 +711,7 @@ class _CmControlPanel extends StatelessWidget {
                   style: TextStyle(
                       color: textColor,
                       fontSize: main ? 15 : 14,
+                      height: capyButtonLineHeight,
                       fontWeight: FontWeight.w600),
                   textAlign: TextAlign.center),
             ),

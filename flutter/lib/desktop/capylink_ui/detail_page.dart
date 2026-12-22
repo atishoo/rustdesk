@@ -192,6 +192,9 @@ class CapyLinkNavItem extends StatelessWidget {
                             style: TextStyle(
                                 color: color,
                                 fontSize: 16,
+                                height: subtitle == null
+                                    ? capyButtonLineHeight
+                                    : null,
                                 fontWeight: selected
                                     ? FontWeight.w600
                                     : FontWeight.w500)),

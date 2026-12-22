@@ -11,6 +11,10 @@ import '../widgets/tabbar_widget.dart';
 const capyButtonRadius = 4.0;
 const capyMainTitleBarHeight = 40.0;
 const capyButtonCorners = BorderRadius.all(Radius.circular(capyButtonRadius));
+// Keep single-line labels centered even when CJK glyphs and digits mix.
+const capyButtonLineHeight = 1.0;
+final capyOptionPadding =
+    isDesktop ? const EdgeInsets.symmetric(horizontal: 10) : EdgeInsets.zero;
 
 // Keep the desktop scrollbar and its track in the panel's existing margin.
 const capyScrollGutter = 16.0;
@@ -32,6 +36,11 @@ class CapyLinkScrollBehavior extends MaterialScrollBehavior {
     }
     return super.buildScrollbar(context, child, details);
   }
+}
+
+TextStyle? capyButtonTextStyle(BuildContext context, {FontWeight? fontWeight}) {
+  final text = Theme.of(context).textTheme.bodyMedium;
+  return text?.copyWith(height: capyButtonLineHeight, fontWeight: fontWeight);
 }
 
 ButtonStyle capyLinkStyle(

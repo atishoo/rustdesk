@@ -303,8 +303,7 @@ class KeyboardShortcutsPageBodyState extends State<KeyboardShortcutsPageBody> {
     );
   }
 
-  // Desktop sections align direct entries with their heading. Mobile lists
-  // add one indent level. Subgroup entries indent once more on both.
+  // Desktop rows share the same leading edge. Touch lists indent by depth.
   static const double _kIndentStep = 16.0;
   double get _entryIndent => widget.compact ? 0 : _kIndentStep;
 
@@ -344,7 +343,7 @@ class KeyboardShortcutsPageBodyState extends State<KeyboardShortcutsPageBody> {
         const SizedBox(height: 4),
         for (final entry in subgroup.entries)
           Padding(
-            padding: EdgeInsets.only(left: _entryIndent + _kIndentStep),
+            padding: EdgeInsets.only(left: _entryIndent * 2),
             child: _buildEntryRow(context, entry),
           ),
       ],

@@ -558,7 +558,8 @@ class AddressBookTag extends StatelessWidget {
                     : Theme.of(context).colorScheme.background,
                 borderRadius: BorderRadius.circular(4)),
             margin: const EdgeInsets.symmetric(horizontal: 4.0, vertical: 4.0),
-            padding: const EdgeInsets.symmetric(vertical: 2.0, horizontal: 6.0),
+            padding: EdgeInsets.symmetric(
+                vertical: isDesktop ? 4 : 2, horizontal: 6),
             child: IntrinsicWidth(
               child: Row(
                 children: [
@@ -576,6 +577,7 @@ class AddressBookTag extends StatelessWidget {
                     child: Text(isUnTagged ? translate(name) : name,
                         style: TextStyle(
                             overflow: TextOverflow.ellipsis,
+                            height: isDesktop ? capyButtonLineHeight : null,
                             color: tags.contains(name) ? Colors.white : null)),
                   ),
                 ],

@@ -354,10 +354,7 @@ class _IncomingHeaderState extends State<IncomingHeader> {
           foregroundColor: accent,
           backgroundColor: accent.withAlpha(dark ? 32 : 18),
           shape: const RoundedRectangleBorder(borderRadius: capyButtonCorners),
-          textStyle: Theme.of(context)
-              .textTheme
-              .bodyMedium
-              ?.copyWith(fontSize: 14, fontWeight: FontWeight.w500),
+          textStyle: capyButtonTextStyle(context, fontWeight: FontWeight.w500),
           visualDensity: VisualDensity.standard,
           minimumSize: const Size(0, 28),
           padding: const EdgeInsets.only(left: 10, right: 6),
@@ -448,7 +445,8 @@ class PermissionToggle extends StatelessWidget {
         borderRadius: capyButtonCorners,
         mouseCursor: WidgetStateMouseCursor.clickable,
         onTap: onTap,
-        child: ConstrainedBox(
+        child: Container(
+          padding: EdgeInsetsDirectional.only(start: capyOptionPadding.left),
           constraints: BoxConstraints(minHeight: compact ? 28 : 42),
           child: Row(children: [
             Icon(icon,

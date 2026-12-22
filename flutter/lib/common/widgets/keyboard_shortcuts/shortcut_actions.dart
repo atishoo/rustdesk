@@ -16,9 +16,7 @@ class KeyboardShortcutActionEntry extends KeyboardShortcutActionGroupChild {
   const KeyboardShortcutActionEntry(this.id, this.labelKey);
 }
 
-/// A nested subgroup (e.g. "View Mode" under "Display"). Renders with extra
-/// indent so its items are visually distinguished from the parent group's
-/// direct items.
+/// A nested subgroup (e.g. "View Mode" under "Display").
 class KeyboardShortcutActionSubgroup extends KeyboardShortcutActionGroupChild {
   final String titleKey;
   final List<KeyboardShortcutActionEntry> entries;

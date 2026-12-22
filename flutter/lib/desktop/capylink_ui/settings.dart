@@ -74,7 +74,7 @@ class CapyLinkSettingsSection extends StatelessWidget {
 
 class CapyLinkSecurityOption extends StatelessWidget {
   final String label;
-  final EdgeInsetsGeometry contentPadding;
+  final EdgeInsetsGeometry? contentPadding;
   final IconData? icon;
   final Widget? trailing;
   final bool value;
@@ -86,7 +86,7 @@ class CapyLinkSecurityOption extends StatelessWidget {
   const CapyLinkSecurityOption({
     super.key,
     required this.label,
-    this.contentPadding = EdgeInsets.zero,
+    this.contentPadding,
     this.icon,
     this.trailing,
     required this.value,
@@ -132,6 +132,10 @@ class CapyLinkSecurityOption extends StatelessWidget {
         ]),
       );
     }
+    // Descriptions already include vertical spacing. Leave room for wrapped labels.
+    final padding = isDesktop && description == null
+        ? capyOptionPadding.copyWith(top: 4, bottom: 4)
+        : capyOptionPadding;
     return MergeSemantics(
       child: InkWell(
         borderRadius: capyButtonCorners,
@@ -139,7 +143,7 @@ class CapyLinkSecurityOption extends StatelessWidget {
         hoverColor: isDesktop ? CapyLinkMenu(context).highlight : null,
         onTap: disabled ? null : () => onChanged!(!value),
         child: Container(
-          padding: contentPadding,
+          padding: contentPadding ?? padding,
           constraints: const BoxConstraints(minHeight: 38),
           child: Row(children: [
             if (!isDesktop)
@@ -201,7 +205,8 @@ class _CapyLinkSecurityNumberState extends State<CapyLinkSecurityNumber> {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsetsDirectional.only(start: 29, bottom: 6),
+      padding: capyOptionPadding
+          .add(const EdgeInsetsDirectional.only(start: 29, bottom: 6)),
       child: Row(children: [
         Expanded(
             child: Text(translate(widget.label),
@@ -266,7 +271,7 @@ class CapyLinkSettingsSelect extends StatelessWidget {
     }
     final palette = CapyLinkMenu(context);
     final current = options.containsKey(value) ? value : options.keys.first;
-    final textStyle = palette.theme.textTheme.bodyMedium;
+    final textStyle = capyButtonTextStyle(context);
     const shape = RoundedRectangleBorder(borderRadius: capyButtonCorners);
     const padding = EdgeInsets.symmetric(horizontal: 10);
 

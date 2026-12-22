@@ -165,8 +165,8 @@ class _CapyLinkAccountState extends State<CapyLinkAccount> {
                 visualDensity: VisualDensity.standard,
                 padding:
                     const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                textStyle: theme.textTheme.bodyMedium
-                    ?.copyWith(height: 1.4, fontWeight: FontWeight.w500),
+                textStyle:
+                    capyButtonTextStyle(context, fontWeight: FontWeight.w500),
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 side: BorderSide(color: palette.danger),
                 foregroundColor: palette.danger,

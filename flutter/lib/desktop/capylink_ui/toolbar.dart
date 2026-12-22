@@ -54,7 +54,7 @@ class CapyLinkToolbar extends CapyLinkMenu {
       )),
       menuButtonTheme: MenuButtonThemeData(
         style: MenuItemButton.styleFrom(
-          textStyle: text,
+          textStyle: text?.copyWith(height: capyButtonLineHeight),
           shape: buttonShape,
           minimumSize: const Size(112, 34),
           padding: const EdgeInsets.symmetric(horizontal: 10),

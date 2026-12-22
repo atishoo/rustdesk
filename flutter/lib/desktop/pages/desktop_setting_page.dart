@@ -30,7 +30,12 @@ import '../../common/widgets/login.dart';
 import '../capylink_ui/account.dart';
 import '../capylink_ui/detail_page.dart';
 import '../capylink_ui/main_window.dart'
-    show capyButtonCorners, capyLinkStyle, capyScrollPadding;
+    show
+        capyButtonCorners,
+        capyButtonLineHeight,
+        capyLinkStyle,
+        capyOptionPadding,
+        capyScrollPadding;
 import '../capylink_ui/menu.dart';
 import '../capylink_ui/peer_dialog.dart';
 import '../capylink_ui/settings.dart';
@@ -39,11 +44,8 @@ import '../capylink_ui/system_permissions.dart';
 const double _kTabWidth = 200;
 const double _kTabHeight = 42;
 const double _kCardFixedWidth = 540;
-const double _kCardLeftMargin = 15;
-const double _kContentHMargin = 15;
-const double _kContentHSubMargin = _kContentHMargin + 33;
-const double _kCheckBoxLeftMargin = 10;
-const double _kRadioLeftMargin = 10;
+final double _kContentHMargin = isDesktop ? 0 : 15;
+final double _kOptionLeftMargin = isDesktop ? 0 : 10;
 const double _kListViewBottomMargin = 15;
 const double _kTitleFontSize = 20;
 const double _kContentFontSize = 15;
@@ -797,7 +799,7 @@ class _GeneralState extends State<_General> {
           update: (_) {
             reloadAllWindows();
           },
-        ).marginOnly(left: _kCheckBoxLeftMargin * 3),
+        ).marginOnly(left: _kOptionLeftMargin * 3),
       ));
     }
     return _Card(title: 'Other', children: children);
@@ -891,6 +893,7 @@ class _GeneralState extends State<_General> {
 
   Widget record(BuildContext context) {
     final showRootDir = isWindows && bind.mainIsInstalled();
+    final left = isDesktop ? capyOptionPadding.left : _kContentHMargin;
     Widget directory(String path, bool exists) {
       final label = Text(path, softWrap: true);
       return Expanded(
@@ -942,7 +945,7 @@ class _GeneralState extends State<_General> {
                   '${translate(bind.isIncomingOnly() ? "Directory" : "Incoming")}:'),
               directory(root_dir, root_dir_exists),
             ],
-          ).marginOnly(left: _kContentHMargin),
+          ).marginOnly(left: left, right: capyOptionPadding.right),
         if (!(showRootDir && bind.isIncomingOnly()))
           Row(
             children: [
@@ -972,7 +975,7 @@ class _GeneralState extends State<_General> {
                       child: Text(translate('Change')))
                   .marginOnly(left: 5),
             ],
-          ).marginOnly(left: _kContentHMargin),
+          ).marginOnly(left: left, right: capyOptionPadding.right),
       ]);
     });
   }
@@ -997,13 +1000,12 @@ class _GeneralState extends State<_General> {
                     if (!isWeb) reloadAllWindows();
                     if (!isWeb) bind.mainChangeLanguage(lang: key);
                   },
-          ).marginOnly(left: isDesktop ? 0 : _kContentHMargin);
+          ).marginOnly(left: _kContentHMargin);
         });
   }
 
   // How long an already-connected relay is held back to give the direct WebRTC
-  // attempt a chance to win. It only means anything while WebRTC is on, so it
-  // follows the toggle as an indented sub-option while enabled.
+  // attempt a chance to win. Show the delay only while WebRTC is enabled.
   List<Widget> webrtcOptions(BuildContext context) {
     final stored = bind.mainGetLocalOption(key: kOptionRelayFallbackDelay);
     final controller = TextEditingController(text: stored);
@@ -1211,7 +1213,7 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
         heightFactor: .66,
         child:
             CapyLinkSwitch(value: enabled, onChanged: locked ? null : toggle),
-      ),
+      ).marginOnly(right: capyOptionPadding.right),
       children: children,
     );
   }
@@ -1323,11 +1325,15 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
       action: select,
       children: [
         LayoutBuilder(builder: (context, size) {
-          const gap = 40.0;
-          return Wrap(spacing: gap, children: [
-            for (final row in rows)
-              SizedBox(width: (size.maxWidth - gap) / 2, child: row),
-          ]);
+          final gap = 40.0 - capyOptionPadding.horizontal;
+          return Wrap(
+            spacing: gap,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              for (final row in rows)
+                SizedBox(width: (size.maxWidth - gap) / 2, child: row),
+            ],
+          );
         }),
       ],
     );
@@ -1625,8 +1631,6 @@ class _NetworkState extends State<_Network> with AutomaticKeepAliveClientMixin {
       return Offstage();
     }
 
-    const rowInset = EdgeInsetsDirectional.only(start: 8);
-
     Widget configure(IconData icon, String title, VoidCallback open) {
       final theme = Theme.of(context);
       return ListTile(
@@ -1645,7 +1649,9 @@ class _NetworkState extends State<_Network> with AutomaticKeepAliveClientMixin {
             : null,
         shape: const RoundedRectangleBorder(borderRadius: capyButtonCorners),
         hoverColor: isDesktop ? CapyLinkMenu(context).highlight : null,
-        contentPadding: isDesktop ? rowInset : null,
+        contentPadding: isDesktop ? capyOptionPadding : null,
+        visualDensity:
+            isDesktop ? theme.visualDensity.copyWith(horizontal: 0) : null,
         horizontalTitleGap: 10,
         minLeadingWidth: 0,
       );
@@ -1654,7 +1660,8 @@ class _NetworkState extends State<_Network> with AutomaticKeepAliveClientMixin {
     Widget connection(IconData icon, String label, String tip, String key) {
       final udp = key == kOptionDisableUdp;
       return CapyLinkSecurityOption(
-        contentPadding: rowInset,
+        contentPadding:
+            isDesktop ? null : const EdgeInsetsDirectional.only(start: 8),
         label: label,
         icon: icon,
         description: translate(tip),
@@ -1921,7 +1928,7 @@ class _DisplayState extends State<_Display> {
               child: Text(translate(label)),
             )
           ],
-        ).marginOnly(left: _kCheckBoxLeftMargin),
+        ).marginOnly(left: _kOptionLeftMargin),
         onTap: isOptFixed ? null : () => onChanged(!value));
   }
 
@@ -2099,7 +2106,7 @@ class _CheckboxState extends State<_Checkbox> {
             child: Text(translate(widget.label)),
           )
         ],
-      ).marginOnly(left: _kCheckBoxLeftMargin),
+      ).marginOnly(left: _kOptionLeftMargin),
       onTap: () => onChanged(!value),
     );
   }
@@ -2153,7 +2160,7 @@ class __PrinterState extends State<_Printer> {
       return Align(
         alignment: Alignment.topLeft,
         child: Text(translate('printer-os-requirement-tip')),
-      ).marginOnly(left: _kCardLeftMargin);
+      ).marginOnly(left: _kContentHMargin);
     }
 
     Widget tipClientNotInstalled() {
@@ -2161,7 +2168,7 @@ class __PrinterState extends State<_Printer> {
         alignment: Alignment.topLeft,
         child:
             Text(translate('printer-requires-installed-{$appName}-client-tip')),
-      ).marginOnly(left: _kCardLeftMargin);
+      ).marginOnly(left: _kContentHMargin);
     }
 
     Widget tipPrinterNotInstalled() {
@@ -2190,14 +2197,14 @@ class __PrinterState extends State<_Printer> {
           failedMsg.value = '';
           bind.mainSetCommon(key: 'install-printer', value: '');
         })
-      ]).marginOnly(left: _kCardLeftMargin, bottom: 2.0);
+      ]).marginOnly(left: _kContentHMargin, bottom: 2.0);
     }
 
     Widget tipReady() {
       return Align(
         alignment: Alignment.topLeft,
         child: Text(translate('printer-{$appName}-ready-tip')),
-      ).marginOnly(left: _kCardLeftMargin);
+      ).marginOnly(left: _kContentHMargin);
     }
 
     final installed = bind.mainIsInstalled();
@@ -2415,7 +2422,7 @@ Widget _Card(
                     .map((e) => e.marginOnly(top: 4, right: _kContentHMargin)),
               ],
             ).marginOnly(bottom: 10),
-          ).marginOnly(left: _kCardLeftMargin, top: 15),
+          ).marginOnly(left: _kContentHMargin, top: 15),
         ),
       ),
     ],
@@ -2510,7 +2517,7 @@ Widget _OptionCheckBox(
           ],
         ],
       ),
-    ).marginOnly(left: _kCheckBoxLeftMargin),
+    ).marginOnly(left: _kOptionLeftMargin),
     onTap: enabled && !isOptFixed
         ? () {
             onChanged(!ref.value);
@@ -2549,7 +2556,7 @@ Widget _Radio<T>(BuildContext context,
               .marginOnly(left: 5),
         ),
       ],
-    ).marginOnly(left: inline ? 0 : _kRadioLeftMargin),
+    ).marginOnly(left: inline ? 0 : _kOptionLeftMargin),
     onTap: () => onChange2?.call(value),
   );
 }
@@ -2630,7 +2637,7 @@ class _WaylandCardState extends State<WaylandCard> {
             Align(
               alignment: Alignment.topLeft,
               child: Text(translate('drm-capture-tip')),
-            ).marginOnly(left: _kCardLeftMargin),
+            ).marginSymmetric(horizontal: capyOptionPadding.left),
           ],
           if (restoreToken.isNotEmpty)
             _buildClearScreenSelection(context, restoreToken),
@@ -2763,7 +2770,10 @@ Widget _SubLabeledWidget(BuildContext context, String label, Widget child,
       ),
       child,
     ],
-  ).marginOnly(left: _kContentHSubMargin);
+  ).marginOnly(
+    left: isDesktop ? capyOptionPadding.left : _kContentHMargin + 33,
+    right: capyOptionPadding.right,
+  );
 }
 
 Widget _lock(
@@ -2786,7 +2796,9 @@ Widget _lock(
         label: Text(translate(label),
             textAlign: TextAlign.center,
             style: const TextStyle(
-                fontSize: 15, height: 1.4, fontWeight: FontWeight.w500)),
+                fontSize: 15,
+                height: capyButtonLineHeight,
+                fontWeight: FontWeight.w500)),
         onPressed: () async {
           final unlockPin = bind.mainGetUnlockPin();
           if (unlockPin.isEmpty || isUnlockPinDisabled()) {
@@ -2935,7 +2947,8 @@ class _ShortcutsConfigureRow extends StatelessWidget {
               size: 20, color: Theme.of(context).hintColor),
         ],
       ).marginOnly(
-        left: isDesktop ? 0 : _kCheckBoxLeftMargin,
+        left: isDesktop ? capyOptionPadding.left : _kOptionLeftMargin,
+        right: capyOptionPadding.right,
         top: 9,
         bottom: 9,
       ),

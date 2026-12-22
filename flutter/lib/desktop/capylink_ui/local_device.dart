@@ -374,6 +374,7 @@ class IncomingConnections extends StatelessWidget {
         alignment: Alignment.centerRight,
         child: Material(
           color: active ? Colors.orange.withAlpha(31) : Colors.transparent,
+          textStyle: capyButtonTextStyle(context),
           borderRadius: capyButtonCorners,
           child: InkWell(
             borderRadius: capyButtonCorners,

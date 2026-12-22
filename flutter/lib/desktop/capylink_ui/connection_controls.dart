@@ -53,6 +53,7 @@ class ConnectionControls extends StatelessWidget {
                     child: Text(translate('Connect'),
                         style: const TextStyle(
                             fontSize: 18,
+                            height: capyButtonLineHeight,
                             fontWeight: FontWeight.w600,
                             color: Colors.white)),
                   ),

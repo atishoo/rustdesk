@@ -60,7 +60,7 @@ class _UpdateNoticeState extends State<UpdateNotice> {
                 minimumSize: const Size(0, 32),
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 padding: const EdgeInsets.symmetric(horizontal: 10),
-                textStyle: palette.theme.textTheme.bodyMedium,
+                textStyle: capyButtonTextStyle(context),
               ),
               icon: const Icon(Icons.cloud_download_outlined, size: 17),
               label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),

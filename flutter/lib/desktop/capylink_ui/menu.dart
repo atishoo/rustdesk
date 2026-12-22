@@ -91,7 +91,7 @@ class CapyLinkMenu {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       visualDensity: VisualDensity.standard,
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      textStyle: theme.textTheme.bodyMedium?.copyWith(fontSize: 14),
+      textStyle: capyButtonTextStyle(context),
       foregroundColor: dark ? Colors.white : Colors.black87,
       overlayColor: theme.colorScheme.onSurface,
     );

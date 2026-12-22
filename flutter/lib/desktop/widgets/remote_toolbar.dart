@@ -2735,29 +2735,27 @@ class _KeyboardMenu extends StatelessWidget {
   showMyCursor() {
     final ffiModel = ffi.ffiModel;
     return CkbMenuButton(
-            value: ffiModel.showMyCursor,
-            onChanged: (value) async {
-              if (value == null) return;
-              await bind.sessionToggleOption(
-                  sessionId: ffi.sessionId, value: kOptionToggleShowMyCursor);
-              final showMyCursor = await bind.sessionGetToggleOption(
-                      sessionId: ffi.sessionId,
-                      arg: kOptionToggleShowMyCursor) ??
-                  value;
-              ffiModel.setShowMyCursor(showMyCursor);
+        value: ffiModel.showMyCursor,
+        onChanged: (value) async {
+          if (value == null) return;
+          await bind.sessionToggleOption(
+              sessionId: ffi.sessionId, value: kOptionToggleShowMyCursor);
+          final showMyCursor = await bind.sessionGetToggleOption(
+                  sessionId: ffi.sessionId, arg: kOptionToggleShowMyCursor) ??
+              value;
+          ffiModel.setShowMyCursor(showMyCursor);
 
-              // Also set view only if showMyCursor is enabled and viewOnly is not enabled.
-              if (showMyCursor && !ffiModel.viewOnly) {
-                await bind.sessionToggleOption(
-                    sessionId: ffi.sessionId, value: kOptionToggleViewOnly);
-                final viewOnly = await bind.sessionGetToggleOption(
-                    sessionId: ffi.sessionId, arg: kOptionToggleViewOnly);
-                ffiModel.setViewOnly(id, viewOnly ?? value);
-              }
-            },
-            ffi: ffi,
-            child: Text(translate('Show my cursor')))
-        .paddingOnly(left: 26.0);
+          // Also set view only if showMyCursor is enabled and viewOnly is not enabled.
+          if (showMyCursor && !ffiModel.viewOnly) {
+            await bind.sessionToggleOption(
+                sessionId: ffi.sessionId, value: kOptionToggleViewOnly);
+            final viewOnly = await bind.sessionGetToggleOption(
+                sessionId: ffi.sessionId, arg: kOptionToggleViewOnly);
+            ffiModel.setViewOnly(id, viewOnly ?? value);
+          }
+        },
+        ffi: ffi,
+        child: Text(translate('Show my cursor')));
   }
 
   mobileActions() {
