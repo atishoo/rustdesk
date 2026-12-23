@@ -88,7 +88,10 @@ class RemotePage extends StatefulWidget {
     return scoped == 'true' || (scoped == null && display != null);
   }
 
-  void releaseMacOSInputForTabTransfer() {
+  void prepareForTabTransfer() {
+    // The destination reuses this session ID. Unregister the old window's
+    // textures before returning the cached display selection to it.
+    ffi.textureModel.disposeRemoteTextures();
     if (!isMacOS) return;
     // Release before removing the source tab. Its delayed disposal must not
     // disable a native keyboard hook already acquired by the destination page.
@@ -698,7 +701,7 @@ class _RemotePageState extends State<RemotePage>
     // Clear callback reference to prevent memory leaks and stale references
     _ffi.inputModel.onRelativeMouseModeDisabled = null;
     // Relative mouse mode cleanup is centralized in FFI.close(closeSession: ...).
-    _ffi.textureModel.onRemotePageDispose(closeSession);
+    if (closeSession) _ffi.textureModel.disposeRemoteTextures();
     if (closeSession && !isMacOS) {
       // ensure we leave this session, this is a double check
       // enterOrLeave() is already called previously in _releaseMacOSRemoteInput() for macOS.

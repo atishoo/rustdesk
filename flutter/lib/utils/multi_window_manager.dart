@@ -10,6 +10,7 @@ import 'package:flutter_hbb/main.dart';
 import 'package:flutter_hbb/models/input_model.dart';
 import 'package:flutter_hbb/models/model.dart' show ConnType;
 import 'package:flutter_hbb/models/platform_model.dart';
+import 'package:flutter_hbb/utils/platform_channel.dart';
 
 /// must keep the order
 // ignore: constant_identifier_names
@@ -68,17 +69,59 @@ class CapyLinkMultiWindowManager {
   final List<int> _portForwardWindows = List.empty(growable: true);
   final List<int> _terminalWindows = List.empty(growable: true);
 
-  moveTabToNewWindow(int windowId, String peerId, String sessionId,
-      WindowType windowType,
-      {String? expectedRendezvous}) async {
+  void onRemoteFocus(int id) {
+    if (_activeWindows.remove(id)) _activeWindows.add(id);
+  }
+
+  // Hit-test in focus order without changing the default window for new sessions.
+  Stream<(int, Rect)> _otherRemoteWindows(int from) async* {
+    for (final id in _activeWindows.toList().reversed) {
+      if (id == from || !_remoteDesktopWindows.contains(id)) continue;
+      final wc = WindowController.fromWindowId(id);
+      if (await wc.isHidden() || await wc.isMinimized()) continue;
+      yield (id, await wc.getFrame());
+    }
+  }
+
+  // The native host channel lives in the main window. Only collect window
+  // geometry when the drag starts, never on every mouse movement.
+  Future<List?> updateTabPreview(int from, List preview) async {
+    await RdPlatformChannel.instance.updateTabPreview(preview);
+    if (preview.length != 5) return null;
+    final targets = [];
+    await for (final (id, frame) in _otherRemoteWindows(from)) {
+      targets.add([id, frame.left, frame.top, frame.width, frame.height]);
+    }
+    return targets;
+  }
+
+  Future<bool> moveTabToNewWindow(
+      int windowId, String peerId, String sessionId, WindowType windowType,
+      {String? expectedRendezvous,
+      List? drop,
+      bool outside = false,
+      bool canSplit = true}) async {
     var params = {
       'type': windowType.index,
       'id': peerId,
       'tab_window_id': windowId,
       'session_id': sessionId,
+      if (drop != null) 'drop': drop,
       if (expectedRendezvous != null) 'expectedRendezvous': expectedRendezvous,
     };
     if (windowType == WindowType.RemoteDesktop) {
+      if (outside && drop != null) {
+        final point = Offset(drop[0], drop[1]);
+        await for (final (target, frame) in _otherRemoteWindows(windowId)) {
+          if (!frame.contains(point)) continue;
+          final result = await DesktopMultiWindow.invokeMethod(
+              target, kWindowEventDropRemoteTab, jsonEncode(params));
+          if (result != null) return result;
+          // A miss on this window's tab bar must not reach a window behind it.
+          break;
+        }
+      }
+      if (!canSplit) return false;
       await _newSession(
         false,
         WindowType.RemoteDesktop,
@@ -86,6 +129,7 @@ class CapyLinkMultiWindowManager {
         peerId,
         _remoteDesktopWindows,
         jsonEncode(params),
+        restorePosition: drop == null,
       );
     } else if (windowType == WindowType.ViewCamera) {
       await _newSession(
@@ -97,6 +141,7 @@ class CapyLinkMultiWindowManager {
         jsonEncode(params),
       );
     }
+    return true;
   }
 
   // This function must be called in the main window thread.
@@ -191,6 +236,7 @@ class CapyLinkMultiWindowManager {
     List<int> windows,
     String msg, {
     Rect? screenRect,
+    bool restorePosition = true,
   }) async {
     if (openInTabs) {
       if (windows.isEmpty) {
@@ -204,7 +250,7 @@ class CapyLinkMultiWindowManager {
       if (_inactiveWindows.isNotEmpty) {
         for (final windowId in windows) {
           if (_inactiveWindows.contains(windowId)) {
-            if (screenRect == null) {
+            if (restorePosition && screenRect == null) {
               await restoreWindowPosition(type,
                   windowId: windowId, peerId: remoteId);
             }

@@ -14,8 +14,10 @@
 
 #include <windows.h>
 
-#include <optional>
+#include <cstdint>
 #include <memory>
+#include <optional>
+#include <vector>
 
 #include "win32_desktop.h"
 
@@ -27,6 +29,71 @@ void SetComputerUseMainWindowActive(bool active) {
       GetModuleHandleW(L"libcapylink.dll"),
       "capylink_computer_use_main_window_active"));
   if (set_active) set_active(active);
+}
+
+HWND tab_preview = nullptr;
+
+void CloseTabPreview() {
+  if (tab_preview) DestroyWindow(tab_preview);
+  tab_preview = nullptr;
+}
+
+bool UpdateTabPreview(const flutter::EncodableList& args) {
+  if (args.size() != 2 && args.size() != 5) return false;
+  const auto* x = std::get_if<int32_t>(&args[0]);
+  const auto* y = std::get_if<int32_t>(&args[1]);
+  if (!x || !y) return false;
+  if (args.size() == 2) {
+    if (!tab_preview) return true;
+    return SetWindowPos(tab_preview, nullptr, *x, *y, 0, 0,
+                        SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE) != FALSE;
+  }
+
+  const auto* width = std::get_if<int32_t>(&args[2]);
+  const auto* height = std::get_if<int32_t>(&args[3]);
+  const auto* rgba = std::get_if<std::vector<uint8_t>>(&args[4]);
+  if (!width || !height || *width <= 0 || *height <= 0 || !rgba) return false;
+  const auto bytes = static_cast<uint64_t>(*width) *
+                     static_cast<uint64_t>(*height) * sizeof(RGBQUAD);
+  if (rgba->size() != bytes) return false;
+  if (!tab_preview) {
+    tab_preview = CreateWindowExW(
+        WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW |
+            WS_EX_TOPMOST,
+        L"STATIC", nullptr, WS_POPUP, *x, *y, *width, *height, nullptr, nullptr,
+        GetModuleHandleW(nullptr), nullptr);
+    if (!tab_preview) return false;
+  }
+
+  HDC dc = CreateCompatibleDC(nullptr);
+  if (!dc) return false;
+  BITMAPINFO info{};
+  info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+  info.bmiHeader.biWidth = *width;
+  info.bmiHeader.biHeight = -*height;
+  info.bmiHeader.biPlanes = 1;
+  info.bmiHeader.biBitCount = 32;
+  void* bits = nullptr;
+  HBITMAP bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+  HGDIOBJ previous = bitmap ? SelectObject(dc, bitmap) : nullptr;
+  bool updated = false;
+  if (previous) {
+    // Flutter rawRgba and the top-down BGRA bitmap both use premultiplied alpha.
+    auto* pixel = static_cast<RGBQUAD*>(bits);
+    for (size_t i = 0; i < rgba->size(); i += 4) {
+      *pixel++ = {(*rgba)[i + 2], (*rgba)[i + 1], (*rgba)[i], (*rgba)[i + 3]};
+    }
+    POINT origin{}, position{*x, *y};
+    SIZE size{*width, *height};
+    BLENDFUNCTION blend{AC_SRC_OVER, 0, 173, AC_SRC_ALPHA};
+    updated = UpdateLayeredWindow(tab_preview, nullptr, &position, &size, dc,
+                                  &origin, 0, &blend, ULW_ALPHA) != FALSE;
+    SelectObject(dc, previous);
+  }
+  if (bitmap) DeleteObject(bitmap);
+  DeleteDC(dc);
+  if (updated) ShowWindow(tab_preview, SW_SHOWNOACTIVATE);
+  return updated;
 }
 
 // If the window is resized between the creation of the Flutter surface and the
@@ -129,6 +196,10 @@ bool FlutterWindow::OnCreate() {
       } else if (call.method_name() == "showChatBubbleInactive") {
         ShowWindow(GetHandle(), SW_SHOWNOACTIVATE);
         result->Success();
+      } else if (call.method_name() == "updateTabPreview") {
+        const auto* args = std::get_if<flutter::EncodableList>(call.arguments());
+        if (!args || args->empty() || !UpdateTabPreview(*args)) CloseTabPreview();
+        result->Success();
       } else if (call.method_name() == "bumpMouse") {
         auto arguments = call.arguments();
 
@@ -183,6 +254,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  CloseTabPreview();
   KillTimer(GetHandle(), kForceRedrawTimerId);
   if (flutter_controller_) {
     flutter_controller_ = nullptr;

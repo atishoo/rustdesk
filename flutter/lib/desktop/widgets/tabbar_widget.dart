@@ -42,6 +42,7 @@ class TabInfo {
   final VoidCallback? onTabCloseButton;
   final VoidCallback? onTap;
   final Widget page;
+  late final anchor = GlobalKey();
 
   TabInfo(
       {required this.key,
@@ -107,6 +108,7 @@ class DesktopTabController {
 
   /// index, key
   Function(int, String)? onRemoved;
+  VoidCallback? onClear;
   Function(String)? onSelected;
   Future<void> Function()? onCloseWindow;
 
@@ -115,19 +117,16 @@ class DesktopTabController {
 
   int get length => state.value.tabs.length;
 
-  void add(TabInfo tab) {
+  void add(TabInfo tab, {int? at}) {
     if (!isDesktop) return;
     final index = state.value.tabs.indexWhere((e) => e.key == tab.key);
     int toIndex;
     if (index >= 0) {
       toIndex = index;
     } else {
-      state.update((val) {
-        val!.tabs.add(tab);
-      });
-      state.value.scrollController.itemCount = state.value.tabs.length;
-      toIndex = state.value.tabs.length - 1;
-      assert(toIndex >= 0);
+      toIndex = at ?? length;
+      state.value.tabs.insert(toIndex, tab);
+      state.value.scrollController.itemCount = length;
     }
     try {
       // tabPage has not been initialized, call `onSelected` at the end of initState
@@ -136,6 +135,15 @@ class DesktopTabController {
       // call before binding controller will throw
       debugPrint("Failed to jumpTo: $e");
     }
+  }
+
+  void reorder(TabInfo tab, int to) {
+    final tabs = state.value.tabs;
+    final from = tabs.indexOf(tab);
+    if (from < 0 || to == from) return;
+    final selected = state.value.selectedTabInfo;
+    tabs.insert(to, tabs.removeAt(from));
+    jumpTo(tabs.indexOf(selected), callOnSelected: false);
   }
 
   void remove(int index) {
@@ -165,8 +173,14 @@ class DesktopTabController {
     state.update((val) {
       if (val != null) {
         val.selected = index;
+        // A moved tab must mount in the same frame as its new position.
+        final jumpNow = tabType == DesktopTabType.remoteScreen &&
+            val.pageController.hasClients &&
+            index < val.tabs.length;
+        if (jumpNow) val.pageController.jumpToPage(index);
         Future.delayed(Duration(milliseconds: 100), (() {
-          if (val.pageController.hasClients) {
+          if (val.selected != index || index >= val.tabs.length) return;
+          if (!jumpNow && val.pageController.hasClients) {
             val.pageController.jumpToPage(index);
           }
           val.scrollController.itemCount = val.tabs.length;
@@ -221,6 +235,7 @@ class DesktopTabController {
   }
 
   void clear() {
+    onClear?.call();
     state.value.tabs.clear();
     state.refresh();
   }
@@ -238,6 +253,8 @@ class TabThemeConf {
 
 typedef TabBuilder = Widget Function(
     String key, Widget icon, Widget label, TabThemeConf themeConf);
+typedef TabDragBuilder = Widget Function(
+    TabInfo tab, String label, Widget child);
 typedef TabMenuBuilder = Widget Function(String key, CancelFunc cancel);
 typedef LabelGetter = Rx<String> Function(String key);
 
@@ -258,6 +275,7 @@ class DesktopTab extends StatefulWidget {
   final Widget? tail;
   final Future<bool> Function()? onWindowCloseButton;
   final TabBuilder? tabBuilder;
+  final TabDragBuilder? tabDragBuilder;
   final LabelGetter? labelGetter;
   final double? maxLabelWidth;
   final Color? selectedTabBackgroundColor;
@@ -282,6 +300,7 @@ class DesktopTab extends StatefulWidget {
     this.tail,
     this.onWindowCloseButton,
     this.tabBuilder,
+    this.tabDragBuilder,
     this.labelGetter,
     this.maxLabelWidth,
     this.selectedTabBackgroundColor,
@@ -385,6 +404,9 @@ class _DesktopTabState extends State<DesktopTab>
   @override
   void onWindowFocus() {
     stateGlobal.isFocused.value = true;
+    if (tabType == DesktopTabType.remoteScreen) {
+      DesktopMultiWindow.invokeMethod(kMainWindowId, kWindowEventRemoteFocus);
+    }
   }
 
   @override
@@ -594,7 +616,18 @@ class _DesktopTabState extends State<DesktopTab>
 
               /// to-do refactor, separate connection state and UI state for remote session.
               /// [workaround] PageView children need an immutable list, after it has been passed into PageView
-              final tabLen = state.value.tabs.length;
+              final tabs = state.value.tabs;
+              final tabLen = tabs.length;
+              // Reuse the list for appends, but invalidate it on a move or
+              // insertion. The page widgets keep their original session keys.
+              if (tabType == DesktopTabType.remoteScreen &&
+                  tabLen >= _tabWidgets.length &&
+                  _tabWidgets
+                      .asMap()
+                      .entries
+                      .any((e) => tabs[e.key].page != e.value)) {
+                _tabWidgets = [];
+              }
               if (tabLen == _tabWidgets.length) {
                 return _tabWidgets;
               } else if (_tabWidgets.isNotEmpty &&
@@ -717,6 +750,7 @@ class _DesktopTabState extends State<DesktopTab>
                       controller: controller,
                       visibleTabKeys: visibleTabKeys,
                       tabBuilder: tabBuilder,
+                      tabDragBuilder: widget.tabDragBuilder,
                       tabMenuBuilder: tabMenuBuilder,
                       labelGetter: labelGetter,
                       maxLabelWidth: maxLabelWidth,
@@ -1060,6 +1094,7 @@ class _ListView extends StatelessWidget {
   final RxList<String> visibleTabKeys;
 
   final TabBuilder? tabBuilder;
+  final TabDragBuilder? tabDragBuilder;
   final TabMenuBuilder? tabMenuBuilder;
   final LabelGetter? labelGetter;
   final double? maxLabelWidth;
@@ -1073,6 +1108,7 @@ class _ListView extends StatelessWidget {
     required this.controller,
     required this.visibleTabKeys,
     this.tabBuilder,
+    this.tabDragBuilder,
     this.tabMenuBuilder,
     this.labelGetter,
     this.maxLabelWidth,
@@ -1148,11 +1184,12 @@ class _ListView extends StatelessWidget {
                     selectedBorderColor: selectedBorderColor,
                   ),
                 );
-                return GestureDetector(
-                  onPanStart: (e) {},
-                  child:
-                      controller.tabType.isSession ? sessionTab(child) : child,
-                );
+                final item =
+                    controller.tabType.isSession ? sessionTab(child) : child;
+                if (tabDragBuilder != null) {
+                  return tabDragBuilder!(tab, label.value, item);
+                }
+                return GestureDetector(onPanStart: (e) {}, child: item);
               }).toList()));
   }
 }
@@ -1320,13 +1357,17 @@ class _TabState extends State<_Tab> with RestorationMixin {
                                   onClose: () => widget.onClose(),
                                 )))
                           ])).paddingOnly(left: leftInset, right: 5),
+                  // Keep remote tab widths stable when a drop changes selection.
                   Offstage(
-                    offstage: !showDivider,
+                    offstage: !showDivider &&
+                        widget.tabType != DesktopTabType.remoteScreen,
                     child: VerticalDivider(
                       width: 1,
                       indent: _kDividerIndent,
                       endIndent: _kDividerIndent,
-                      color: MyTheme.tabbar(context).dividerColor,
+                      color: showDivider
+                          ? MyTheme.tabbar(context).dividerColor
+                          : Colors.transparent,
                     ),
                   )
                 ],

@@ -1043,6 +1043,10 @@ class _MonitorMenu extends StatelessWidget {
         includeAll: inline && supportIndividualWindows,
         label: sourceLabel,
         onSelected: (index) => onPressed(index, pi, true),
+        onCombine: !isCamera && supportIndividualWindows
+            ? () => openMonitorInTheSameTab(kAllDisplayValue, ffi, pi,
+                updateCursorPos: false)
+            : null,
       ),
       if (!inline && supportIndividualWindows)
         _IconSubmenuButton(
@@ -1713,7 +1717,6 @@ class _DisplayMenuState extends State<_DisplayMenu> {
   int get windowId => stateGlobal.windowId;
   Map<String, bool> get perms => widget.ffi.ffiModel.permissions;
   PeerInfo get pi => widget.ffi.ffiModel.pi;
-  FfiModel get ffiModel => widget.ffi.ffiModel;
   FFI get ffi => widget.ffi;
   String get id => widget.id;
 
@@ -1733,6 +1736,7 @@ class _DisplayMenuState extends State<_DisplayMenu> {
 
   @override
   Widget build(BuildContext context) {
+    final ffiModel = context.watch<FfiModel>();
     final colorScheme = Theme.of(context).colorScheme;
     menuChildrenGetter(_IconSubmenuButtonState state) {
       final menuChildren = <Widget>[
@@ -3180,7 +3184,7 @@ class MenuButton extends StatelessWidget {
 
 class CkbMenuButton extends StatelessWidget {
   final bool? value;
-  final ValueChanged<bool?>? onChanged;
+  final FutureOr<void> Function(bool?)? onChanged;
   final Widget? child;
   final FFI? ffi;
   const CkbMenuButton(
@@ -3193,9 +3197,15 @@ class CkbMenuButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    void change(bool? next) {
-      if (ffi != null) _menuDismissCallback(ffi!);
-      onChanged?.call(next);
+    Future<void> change(bool? next) async {
+      if (!isDesktop && ffi != null) _menuDismissCallback(ffi!);
+      await onChanged?.call(next);
+      // Re-read session options, including any switches changed by this one.
+      if (isDesktop && context.mounted) {
+        context
+            .findAncestorStateOfType<_IconSubmenuButtonState>()
+            ?.setState(() {});
+      }
     }
 
     if (!isDesktop) {
@@ -3208,6 +3218,7 @@ class CkbMenuButton extends StatelessWidget {
 
     final enabled = value == true;
     return MenuItemButton(
+      closeOnActivate: false,
       onPressed: onChanged == null ? null : () => change(!enabled),
       trailingIcon: ExcludeFocus(
         child: IgnorePointer(

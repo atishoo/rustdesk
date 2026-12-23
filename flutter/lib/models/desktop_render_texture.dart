@@ -28,10 +28,12 @@ class _PixelbufferTexture {
     _sessionId = sessionId;
 
     textureRenderer.createTexture(_textureKey).then((id) async {
+      if (_destroying || _textureKey == -1) return;
       _id = id;
       if (id != -1) {
         ffi.textureModel.setRgbaTextureId(display: d, id: id);
         final ptr = await textureRenderer.getTexturePtr(_textureKey);
+        if (_destroying || _textureKey == -1) return;
         platformFFI.registerPixelbufferTexture(sessionId, display, ptr);
         debugPrint(
             "create pixelbuffer texture: peerId: ${ffi.id} display:$_display, textureId:$id, texturePtr:$ptr");
@@ -79,9 +81,14 @@ class _GpuTexture {
       gpuTextureRenderer.registerTexture().then((id) async {
         _id = id;
         if (id != null) {
+          if (_destroying) {
+            await gpuTextureRenderer.unregisterTexture(id);
+            return;
+          }
           _textureId = id;
           ffi.textureModel.setGpuTextureId(display: d, id: id);
           final output = await gpuTextureRenderer.output(id);
+          if (_destroying || _textureId == -1) return;
           _output = output;
           if (output != null) {
             platformFFI.registerGpuTexture(sessionId, d, output);
@@ -97,8 +104,9 @@ class _GpuTexture {
 
   destroy(bool unregisterTexture, FFI ffi) async {
     // must stop texture render, render unregistered texture cause crash
-    if (!_destroying && support && _sessionId != null && _textureId != -1) {
+    if (!_destroying && support && _sessionId != null) {
       _destroying = true;
+      if (_textureId == -1) return;
       if (unregisterTexture) {
         platformFFI.registerGpuTexture(_sessionId!, _display, 0);
         // sleep for a while to avoid the texture is used after it's unregistered.
@@ -224,14 +232,15 @@ class TextureModel {
     }
   }
 
-  onRemotePageDispose(bool closeSession) async {
+  void disposeRemoteTextures() {
     final ffi = parent.target;
     if (ffi == null) return;
+    // Unregister every display synchronously. Only native disposal is delayed.
     for (final texture in _pixelbufferRenderTextures.values) {
-      await texture.destroy(closeSession, ffi);
+      texture.destroy(true, ffi);
     }
     for (final texture in _gpuRenderTextures.values) {
-      await texture.destroy(closeSession, ffi);
+      texture.destroy(true, ffi);
     }
   }
 

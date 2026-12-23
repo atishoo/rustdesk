@@ -28,6 +28,11 @@ class RdPlatformChannel {
     _hostMethodChannel.invokeMethod<void>('setWindowButtonCenter', center);
   }
 
+  // [] hides the preview, [x, y] moves it, and the first update also
+  // carries the width, height and premultiplied RGBA pixels.
+  Future<void> updateTabPreview(List args) =>
+      _hostMethodChannel.invokeMethod<void>('updateTabPreview', args);
+
   Future<void> showMinimizedInactive() =>
       _hostMethodChannel.invokeMethod('showMinimizedInactive');
 

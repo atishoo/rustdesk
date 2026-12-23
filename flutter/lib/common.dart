@@ -3608,7 +3608,7 @@ sessionRefreshVideo(SessionID sessionId, PeerInfo pi) async {
   }
 }
 
-Future<List<Rect>> getScreenListWayland() async {
+Future<List<Rect>> getWindowScreenRects() async {
   final screenRectList = <Rect>[];
   if (isMainDesktopWindow) {
     for (var screen in await window_size.getScreenList()) {
@@ -3664,7 +3664,7 @@ Future<List<Rect>> getScreenListNotWayland() async {
 
 Future<List<Rect>> getScreenRectList() async {
   return bind.mainCurrentIsWayland()
-      ? await getScreenListWayland()
+      ? await getWindowScreenRects()
       : await getScreenListNotWayland();
 }
 

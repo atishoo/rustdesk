@@ -85,6 +85,17 @@ class MainFlutterWindow: NSWindow {
             WakelockPlusMacosPlugin.register(with: controller.registrar(forPlugin: "WakelockPlusMacosPlugin"))
             WindowSizePlugin.register(with: controller.registrar(forPlugin: "WindowSizePlugin"))
             TextureRgbaRendererPlugin.register(with: controller.registrar(forPlugin: "TextureRgbaRendererPlugin"))
+
+            // A new engine misses the app's earlier visibility notification.
+            // Without it, a detached window can stop drawing drag previews.
+            if NSApp.occlusionState.contains(.visible) {
+                controller.engine.handleDidChangeOcclusionState(
+                    Notification(name: NSApplication.didChangeOcclusionStateNotification, object: NSApp))
+                if NSApp.isActive {
+                    controller.engine.handleWillBecomeActive(
+                        Notification(name: NSApplication.willBecomeActiveNotification, object: NSApp))
+                }
+            }
         }
 
         super.awakeFromNib()
@@ -130,7 +141,12 @@ class MainFlutterWindow: NSWindow {
     }
 
     override public func order(_ place: NSWindow.OrderingMode, relativeTo otherWin: Int) {
+        let dismissingPrompt = place == .out && isKeyWindow && CommandLine.arguments.contains("--cm")
         super.order(place, relativeTo: otherWin)
+        // Ordering out the prompt alone leaves the helper owning keyboard focus.
+        if dismissingPrompt && NSApp.isActive {
+            NSApp.hide(nil)
+        }
         hiddenWindowAtLaunch()
     }
 
@@ -237,11 +253,51 @@ class MainFlutterWindow: NSWindow {
         }
     }
 
+    private var tabPreview: NSPanel?
+
+    // The translucent snapshot follows the drag across Flutter windows without
+    // taking focus or intercepting mouse events from the source window.
+    private func updateTabPreview(_ args: [Any]) {
+        if args.isEmpty {
+            tabPreview?.orderOut(nil)
+            tabPreview = nil
+            return
+        }
+        guard args.count >= 2, let x = args[0] as? Int, let y = args[1] as? Int,
+              let screen = NSScreen.main else { return }
+        if args.count == 5, let w = args[2] as? Int, let h = args[3] as? Int,
+           let pixels = args[4] as? FlutterStandardTypedData,
+           let provider = CGDataProvider(data: pixels.data as CFData),
+           let image = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32,
+                               bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                               bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                               provider: provider, decode: nil, shouldInterpolate: true,
+                               intent: .defaultIntent) {
+            let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: w, height: h),
+                                styleMask: [.borderless, .nonactivatingPanel],
+                                backing: .buffered, defer: false)
+            panel.ignoresMouseEvents = true
+            panel.backgroundColor = .clear
+            panel.isOpaque = false
+            panel.alphaValue = 0.68
+            panel.level = .floating
+            panel.hasShadow = true
+            panel.contentView = NSImageView(image: NSImage(cgImage: image, size: panel.frame.size))
+            tabPreview?.orderOut(nil)
+            tabPreview = panel
+        }
+        tabPreview?.setFrameTopLeftPoint(NSPoint(x: CGFloat(x), y: screen.frame.height - CGFloat(y)))
+        if args.count == 5 { tabPreview?.orderFront(nil) }
+    }
+
     public func setMethodHandler(registrar: FlutterPluginRegistrar) {
         let channel = FlutterMethodChannel(name: "org.capylink.capylink/host", binaryMessenger: registrar.messenger)
         channel.setMethodCallHandler({
             (call, result) -> Void in
                 switch call.method {
+                case "updateTabPreview":
+                    if let args = call.arguments as? [Any] { self.updateTabPreview(args) }
+                    result(nil)
                 case "setWindowButtonCenter":
                     if let window = registrar.view?.window, let center = call.arguments as? NSNumber {
                         self.setWindowButtonCenter(center, in: window)

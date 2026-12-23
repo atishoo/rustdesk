@@ -217,6 +217,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
 
     bool isChattyMethod(String methodName) {
       switch (methodName) {
+        case kWindowEventTabPreview:
         case kWindowBumpMouse: return true;
       }
 
@@ -258,13 +259,19 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         return RdPlatformChannel.instance.bumpMouse(
           dx: call.arguments['dx'],
           dy: call.arguments['dy']);
+      } else if (call.method == kWindowEventRemoteFocus) {
+        capyLinkWinManager.onRemoteFocus(fromWindowId);
+      } else if (call.method == kWindowEventTabPreview) {
+        return capyLinkWinManager.updateTabPreview(fromWindowId, call.arguments);
       } else if (call.method == kWindowEventMoveTabToNewWindow) {
         final request = call.arguments;
         if (request is Map) {
-          await capyLinkWinManager.moveTabToNewWindow(request['window_id'],
+          return capyLinkWinManager.moveTabToNewWindow(request['window_id'],
               request['id'], request['session_id'], WindowType.RemoteDesktop,
-              expectedRendezvous: request['expectedRendezvous']);
-          return null;
+              expectedRendezvous: request['expectedRendezvous'],
+              drop: request['drop'],
+              outside: request['outside'],
+              canSplit: request['can_split']);
         }
         final args = call.arguments.split(',');
         int? windowId;

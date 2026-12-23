@@ -269,6 +269,10 @@ Win32Window::MessageHandler(HWND hwnd,
     }
 
     case WM_ACTIVATE:
+      if (start_inactive_ &&
+          (LOWORD(wparam) == WA_INACTIVE || HIWORD(wparam) != 0)) {
+        return 0;
+      }
       if (child_content_ != nullptr) {
         SetFocus(child_content_);
       }

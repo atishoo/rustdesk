@@ -1375,7 +1375,12 @@ class FfiModel with ChangeNotifier {
       _pi.primaryDisplay = currentDisplay;
     }
 
-    if (bind.peerGetSessionsCount(
+    // A moved tab retains its display without overriding the peer's primary
+    // display or the display selected for a subsequent monitor window.
+    final tabDisplay = cachedPeerData.peerInfo.remove('tab_display');
+    if (isCache && tabDisplay is int) {
+      _pi.currentDisplay = tabDisplay;
+    } else if (bind.peerGetSessionsCount(
             id: peerId, connType: parent.target!.connType.index) <=
         1) {
       _pi.currentDisplay = currentDisplay;
@@ -1759,6 +1764,7 @@ class FfiModel with ChangeNotifier {
 
     cachedPeerData.peerInfo['platform_additions'] =
         json.encode(_pi.platformAdditions);
+    notifyListeners();
   }
 
   handleFollowCurrentDisplay(
@@ -1807,7 +1813,6 @@ class FfiModel with ChangeNotifier {
 
   updatePrivacyMode(
       Map<String, dynamic> evt, SessionID sessionId, String peerId) async {
-    notifyListeners();
     try {
       final isOn = bind.sessionGetToggleOptionSync(
           sessionId: sessionId, arg: 'privacy-mode');
@@ -1824,6 +1829,7 @@ class FfiModel with ChangeNotifier {
     } catch (e) {
       //
     }
+    notifyListeners();
   }
 
   void setViewOnly(String id, bool value) {
@@ -4210,7 +4216,11 @@ class FFI {
       }
       ffiModel.pi.currentDisplay = display;
     }
-    if (isDesktop && connType == ConnType.defaultConn) {
+    // A moved tab creates textures after the source releases its display
+    // handles and the actual display selection is restored from the cache.
+    if (isDesktop &&
+        connType == ConnType.defaultConn &&
+        (isNewPeer || display != null)) {
       textureModel.updateCurrentDisplay(display ?? 0);
     }
     // FIXME: separate cameras displays or shift all indices.
@@ -4263,11 +4273,18 @@ class FFI {
     // Preserved for the rgba data.
     stream.listen((message) {
       if (closed) return;
+      if (message is EventToUI_Event && message.field0 == "close") {
+        closed = true;
+        return;
+      }
       if (tabWindowId != null && !isToNewWindowNotified.value) {
-        // Session is read to be moved to a new window.
-        // Get the cached data and handle the cached data.
+        // The first live event confirms that the destination owns the stream.
         Future.delayed(Duration.zero, () async {
-          final args = jsonEncode({'id': id, 'close': display == null});
+          final args = jsonEncode({
+            'id': id,
+            'session_id': sessionId.toString(),
+            'close': display == null,
+          });
           final cachedData = await DesktopMultiWindow.invokeMethod(
               tabWindowId, kWindowEventGetCachedSessionData, args);
           if (cachedData == null) {
@@ -4290,12 +4307,6 @@ class FFI {
       }
       () async {
         if (message is EventToUI_Event) {
-          if (message.field0 == "close") {
-            closed = true;
-            debugPrint('Exit session event loop');
-            return;
-          }
-
           Map<String, dynamic>? event;
           try {
             event = json.decode(message.field0);

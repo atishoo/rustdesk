@@ -113,6 +113,7 @@ class CapyLinkToolbar extends CapyLinkMenu {
     required bool includeAll,
     required String Function(int) label,
     required ValueChanged<int> onSelected,
+    VoidCallback? onCombine,
   }) {
     final horizontal = axis == Axis.horizontal;
     final choices = [0, 1, if (includeAll) kAllDisplayValue];
@@ -125,11 +126,13 @@ class CapyLinkToolbar extends CapyLinkMenu {
     Widget segment(int index) {
       final all = index == kAllDisplayValue;
       final selected = combined || current == index;
-      return Semantics(
+      final button = Semantics(
         selected: selected,
         inMutuallyExclusiveGroup: !combined,
         child: Tooltip(
           message: translate(label(index)),
+          // Keep the other number clear when the toolbar is vertical.
+          preferBelow: horizontal || onCombine == null ? null : index != 0,
           child: SizedBox(
             width: horizontal ? buttonSize : thickness,
             height: horizontal ? thickness : buttonSize,
@@ -149,6 +152,18 @@ class CapyLinkToolbar extends CapyLinkMenu {
                           fontSize: 14, fontWeight: FontWeight.w600)),
             ),
           ),
+        ),
+      );
+      if (all || onCombine == null) return button;
+      return Draggable<int>(
+        data: index,
+        affinity: axis,
+        feedback: const SizedBox.shrink(),
+        child: DragTarget<int>(
+          onWillAcceptWithDetails: (drag) =>
+              current != kAllDisplayValue && drag.data != index,
+          onAcceptWithDetails: (_) => onCombine(),
+          builder: (_, __, ___) => button,
         ),
       );
     }

@@ -203,7 +203,7 @@ class TRadioMenu<T> {
 class TToggleMenu {
   final Widget child;
   final bool value;
-  final ValueChanged<bool?>? onChanged;
+  final FutureOr<void> Function(bool?)? onChanged;
   final String? actionId;
   TToggleMenu(
       {required this.child,
@@ -1125,9 +1125,9 @@ Future<List<TToggleMenu>> toolbarDisplayToggle(
     v.add(TToggleMenu(
         value: value,
         actionId: kShortcutActionToggleMute,
-        onChanged: (value) {
+        onChanged: (value) async {
           if (value == null) return;
-          bind.sessionToggleOption(sessionId: sessionId, value: option);
+          await bind.sessionToggleOption(sessionId: sessionId, value: option);
         },
         child: Text(translate('Mute'))));
   }
@@ -1151,9 +1151,9 @@ Future<List<TToggleMenu>> toolbarDisplayToggle(
         value: value,
         actionId: kShortcutActionToggleEnableFileCopyPaste,
         onChanged: enabled
-            ? (value) {
+            ? (value) async {
                 if (value == null) return;
-                bind.sessionToggleOption(
+                await bind.sessionToggleOption(
                     sessionId: sessionId, value: kOptionEnableFileCopyPaste);
               }
             : null,
@@ -1170,9 +1170,10 @@ Future<List<TToggleMenu>> toolbarDisplayToggle(
         value: value,
         actionId: kShortcutActionToggleDisableClipboard,
         onChanged: enabled
-            ? (value) {
+            ? (value) async {
                 if (value == null) return;
-                bind.sessionToggleOption(sessionId: sessionId, value: option);
+                await bind.sessionToggleOption(
+                    sessionId: sessionId, value: option);
               }
             : null,
         child: Text(translate('Disable clipboard'))));
@@ -1187,9 +1188,10 @@ Future<List<TToggleMenu>> toolbarDisplayToggle(
         value: value,
         actionId: kShortcutActionToggleLockAfterSessionEnd,
         onChanged: enabled
-            ? (value) {
+            ? (value) async {
                 if (value == null) return;
-                bind.sessionToggleOption(sessionId: sessionId, value: option);
+                await bind.sessionToggleOption(
+                    sessionId: sessionId, value: option);
               }
             : null,
         child: Text(translate('Lock after session end'))));
@@ -1206,9 +1208,9 @@ Future<List<TToggleMenu>> toolbarDisplayToggle(
             'Y';
     v.add(TToggleMenu(
         value: value,
-        onChanged: (value) {
+        onChanged: (value) async {
           if (value == null) return;
-          bind.sessionSetDisplaysAsIndividualWindows(
+          await bind.sessionSetDisplaysAsIndividualWindows(
               sessionId: sessionId, value: value ? 'Y' : 'N');
         },
         child: Text(translate('Show displays as individual windows'))));
@@ -1221,9 +1223,9 @@ Future<List<TToggleMenu>> toolbarDisplayToggle(
         'Y';
     v.add(TToggleMenu(
         value: value,
-        onChanged: (value) {
+        onChanged: (value) async {
           if (value == null) return;
-          bind.sessionSetUseAllMyDisplaysForTheRemoteSession(
+          await bind.sessionSetUseAllMyDisplaysForTheRemoteSession(
               sessionId: sessionId, value: value ? 'Y' : 'N');
         },
         child: Text(translate('Use all my displays for the remote session'))));
@@ -1388,9 +1390,9 @@ List<TToggleMenu> toolbarKeyboardToggles(FFI ffi) {
     final option = 'allow_swap_key';
     final value =
         bind.sessionGetToggleOptionSync(sessionId: sessionId, arg: option);
-    onChanged(bool? value) {
+    onChanged(bool? value) async {
       if (value == null) return;
-      bind.sessionToggleOption(sessionId: sessionId, value: option);
+      await bind.sessionToggleOption(sessionId: sessionId, value: option);
     }
 
     final enabled = !ffi.ffiModel.viewOnly;
@@ -1454,9 +1456,9 @@ List<TToggleMenu> toolbarKeyboardToggles(FFI ffi) {
     final option = 'swap-left-right-mouse';
     final value =
         bind.sessionGetToggleOptionSync(sessionId: sessionId, arg: option);
-    onChanged(bool? value) {
+    onChanged(bool? value) async {
       if (value == null) return;
-      bind.sessionToggleOption(sessionId: sessionId, value: option);
+      await bind.sessionToggleOption(sessionId: sessionId, value: option);
     }
 
     final enabled = !ffi.ffiModel.viewOnly;

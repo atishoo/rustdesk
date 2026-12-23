@@ -22,6 +22,7 @@ struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
   FlMethodChannel* host_channel;
+  GtkWidget* tab_preview;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
@@ -261,6 +262,7 @@ static gboolean my_application_local_command_line(GApplication* application, gch
 // Implements GObject::dispose.
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
+  g_clear_pointer(&self->tab_preview, gtk_widget_destroy);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
   g_clear_object(&self->host_channel);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
@@ -281,9 +283,76 @@ MyApplication* my_application_new() {
                                      nullptr));
 }
 
+static void update_tab_preview(MyApplication* self, FlValue* args) {
+#ifdef GDK_WINDOWING_X11
+  if (!GDK_IS_X11_DISPLAY(gdk_display_get_default()) ||
+      fl_value_get_type(args) != FL_VALUE_TYPE_LIST) return;
+
+  const size_t count = fl_value_get_length(args);
+  if (count == 0) {
+    g_clear_pointer(&self->tab_preview, gtk_widget_destroy);
+    return;
+  }
+  if (count != 2 && count != 5) return;
+  int bounds[4];
+  for (size_t i = 0; i < (count == 2 ? 2u : 4u); ++i) {
+    FlValue* item = fl_value_get_list_value(args, i);
+    if (fl_value_get_type(item) != FL_VALUE_TYPE_INT) return;
+    const int64_t value = fl_value_get_int(item);
+    if (value < G_MININT || value > G_MAXINT) return;
+    bounds[i] = value;
+  }
+  if (count == 2) {
+    if (self->tab_preview)
+      gtk_window_move(GTK_WINDOW(self->tab_preview), bounds[0], bounds[1]);
+    return;
+  }
+
+  const int width = bounds[2], height = bounds[3];
+  FlValue* image = fl_value_get_list_value(args, 4);
+  if (width <= 0 || height <= 0 || fl_value_get_type(image) != FL_VALUE_TYPE_UINT8_LIST ||
+      fl_value_get_length(image) != static_cast<uint64_t>(width) * height * 4) return;
+
+  // Flutter rawRgba and Cairo ARGB32 are both premultiplied. Cairo uses native words.
+  cairo_surface_t* surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width, height);
+  if (cairo_surface_status(surface) != CAIRO_STATUS_SUCCESS) {
+    cairo_surface_destroy(surface);
+    return;
+  }
+  const uint8_t* src = fl_value_get_uint8_list(image);
+  auto* dst = reinterpret_cast<uint32_t*>(cairo_image_surface_get_data(surface));
+  const size_t pixels = fl_value_get_length(image) / 4;
+  for (size_t i = 0; i < pixels; ++i, src += 4) {
+    dst[i] = (static_cast<uint32_t>(src[3]) << 24) | (src[0] << 16) | (src[1] << 8) | src[2];
+  }
+  cairo_surface_mark_dirty(surface);
+
+  g_clear_pointer(&self->tab_preview, gtk_widget_destroy);
+  GtkWidget* preview = self->tab_preview = gtk_window_new(GTK_WINDOW_POPUP);
+  GdkVisual* visual = gdk_screen_get_rgba_visual(gtk_widget_get_screen(preview));
+  if (visual) gtk_widget_set_visual(preview, visual);
+  gtk_widget_set_app_paintable(preview, TRUE);
+  gtk_window_set_accept_focus(GTK_WINDOW(preview), FALSE);
+  gtk_window_set_focus_on_map(GTK_WINDOW(preview), FALSE);
+  gtk_window_set_default_size(GTK_WINDOW(preview), width, height);
+  gtk_widget_set_opacity(preview, 0.68);
+  gtk_container_add(GTK_CONTAINER(preview), gtk_image_new_from_surface(surface));
+  cairo_surface_destroy(surface);
+  gtk_window_move(GTK_WINDOW(preview), bounds[0], bounds[1]);
+  gtk_widget_show_all(preview);
+  // Make the X11 input region empty so windows in other processes receive the pointer.
+  cairo_region_t* empty = cairo_region_create();
+  gdk_window_input_shape_combine_region(gtk_widget_get_window(preview), empty, 0, 0);
+  cairo_region_destroy(empty);
+#endif
+}
+
 void host_channel_call_handler(FlMethodChannel* channel, FlMethodCall* method_call, gpointer user_data)
 {
-  if (strcmp(fl_method_call_get_name(method_call), "bumpMouse") == 0) {
+  if (strcmp(fl_method_call_get_name(method_call), "updateTabPreview") == 0) {
+    update_tab_preview(MY_APPLICATION(user_data), fl_method_call_get_args(method_call));
+    fl_method_call_respond_success(method_call, nullptr, nullptr);
+  } else if (strcmp(fl_method_call_get_name(method_call), "bumpMouse") == 0) {
     FlValue *args = fl_method_call_get_args(method_call);
 
     FlValue *dxValue = nullptr;
