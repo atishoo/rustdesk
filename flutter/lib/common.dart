@@ -712,7 +712,7 @@ String formatDurationToTime(Duration duration) {
   return "${totalTime.toString().padLeft(2, "0")}:${mins.toString().padLeft(2, "0")}:${secs.toString().padLeft(2, "0")}";
 }
 
-closeConnection({String? id}) {
+closeConnection({String? id, SessionID? sessionId}) {
   if (isAndroid || isIOS) {
     () async {
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual,
@@ -737,6 +737,11 @@ closeConnection({String? id}) {
           debugPrint('[closeConnection] Failed to close terminal window: $e');
         }));
         return;
+      }
+      // A dialog can finish after the user has selected another display.
+      if (controller.tabType == DesktopTabType.remoteScreen &&
+          sessionId != null) {
+        id = sessionId.toString();
       }
       controller.closeBy(id);
     }
@@ -1233,7 +1238,7 @@ void msgBox(SessionID sessionId, String type, String title, String text,
         value: 'N',
       );
       dialogManager.dismissAll();
-      closeConnection();
+      closeConnection(sessionId: sessionId);
     }
 
     void continueSession() {
@@ -1283,7 +1288,7 @@ void msgBox(SessionID sessionId, String type, String title, String text,
     } else {
       // https://github.com/rustdesk/rustdesk/blob/5e9a31340b899822090a3731769ae79c6bf5f3e5/src/ui/common.tis#L263
       if (!type.contains("custom") && desktopType != DesktopType.portForward) {
-        closeConnection();
+        closeConnection(sessionId: sessionId);
       }
     }
   }

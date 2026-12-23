@@ -285,6 +285,20 @@ def replace_app_name_in_langs(app_name):
         with open(file_path, "w", encoding="utf-8") as f:
             f.writelines(lines)
 
+    # Keep MSI's physical shortcut names stable across language changes.
+    if app_name == "capylink":
+        shortcuts = langs_dir.parent / "Components" / "capylink.wxs"
+        content = shortcuts.read_text(encoding="utf-8")
+        for key, resource_id in (("SC_Client", 101), ("SC_Uninstall", 102)):
+            name = f'Name="!(loc.{key})"'
+            content = content.replace(
+                f"{name} Description=",
+                f'{name} DisplayResourceDll="[#App.exe]" DisplayResourceId="{resource_id}" '
+                f'DescriptionResourceDll="[#App.exe]" DescriptionResourceId="{resource_id + 2}" Description=',
+            )
+        shortcuts.write_text(content, encoding="utf-8")
+
+
 def gen_upgrade_info():
     def func(lines, index_start):
         indent = g_indent_unit * 3

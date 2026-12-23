@@ -521,9 +521,9 @@ class InputModel {
 
     // Sync relative mouse mode state to global state for UI components (e.g., tab bar hint).
     _relativeMouseModeDisposer = ever(relativeMouseMode, (bool value) {
-      final peerId = id;
-      if (peerId.isNotEmpty) {
-        stateGlobal.relativeMouseModeState[peerId] = value;
+      final tabKey = parent.target?.tabKey ?? '';
+      if (tabKey.isNotEmpty) {
+        stateGlobal.relativeMouseModeState[tabKey] = value;
       }
     });
   }
@@ -1643,9 +1643,9 @@ class InputModel {
     // Cancel the relative mouse mode observer and clean up global state.
     _relativeMouseModeDisposer?.dispose();
     _relativeMouseModeDisposer = null;
-    final peerId = id;
-    if (peerId.isNotEmpty) {
-      stateGlobal.relativeMouseModeState.remove(peerId);
+    final tabKey = parent.target?.tabKey ?? '';
+    if (tabKey.isNotEmpty) {
+      stateGlobal.relativeMouseModeState.remove(tabKey);
     }
   }
 

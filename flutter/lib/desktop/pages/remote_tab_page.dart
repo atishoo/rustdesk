@@ -22,6 +22,7 @@ import 'package:flutter_hbb/desktop/widgets/popup_menu.dart';
 import 'package:flutter_hbb/utils/multi_window_manager.dart';
 import 'package:get/get.dart';
 import 'package:bot_toast/bot_toast.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../common/widgets/dialog.dart';
 import '../../models/platform_model.dart';
@@ -50,50 +51,58 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
     _isScreenRectSet = screenRect != null;
     tryMoveToScreenAndSetFullscreen(screenRect);
     if (params['id'] != null) {
-      tabController.onSelected = (id) {
-        final remotePage = tabController.widget(id);
-        if (remotePage is RemotePage) {
-          final ffi = remotePage.ffi;
-          bind.setCurSessionId(sessionId: ffi.sessionId);
-        }
+      tabController.onSelected = (key) {
+        final page = tabController.widget(key) as RemotePage;
+        bind.setCurSessionId(sessionId: page.sessionId!);
         WindowController.fromWindowId(params['windowId'])
-            .setTitle(getWindowNameWithId(id));
-        UnreadChatCountState.find(id).value = 0;
+            .setTitle(getWindowNameWithId(page.id));
+        for (final tab in tabController.state.value.tabs) {
+          if (tab.peerId == page.id) {
+            UnreadChatCountState.find(tab.key).value = 0;
+          }
+        }
       };
       _addTab(params);
       _update_remote_count();
     }
-    tabController.onRemoved = (_, id) => onRemoveId(id);
+    tabController.onRemoved = (_, key) => _onTabRemoved(key);
     tabController.onClear = () {
       _drag.cancel();
       _drag.hover(null);
       _moving.clear();
+      for (final tab in tabController.state.value.tabs) {
+        ConnectionTypeState.delete(tab.key);
+      }
     };
     capyLinkWinManager.setMethodHandler(_remoteMethodHandler);
   }
 
   void _addTab(Map<String, dynamic> params, {int? at}) {
     final id = params['id'] as String;
-    final sessionId = params['session_id'];
-    ConnectionTypeState.init(id);
+    // Each independently opened display already owns a separate UI session.
+    final sessionId = params['session_id'] == null
+        ? const Uuid().v4obj()
+        : SessionID(params['session_id']);
+    final key = sessionId.toString();
+    ConnectionTypeState.init(key);
     final tab = TabInfo(
-      key: id,
-      label: id,
+      key: key,
+      label: key,
       selectedIcon: selectedIcon,
       unselectedIcon: unselectedIcon,
       onTabCloseButton: () async {
         if (await desktopTryShowTabAuditDialogCloseCancelled(
-          id: id,
+          id: key,
           tabController: tabController,
         )) {
           return;
         }
-        tabController.closeBy(id);
+        tabController.closeBy(key);
       },
       page: RemotePage(
-        key: ValueKey(id),
+        key: ValueKey(key),
         id: id,
-        sessionId: sessionId == null ? null : SessionID(sessionId),
+        sessionId: sessionId,
         tabWindowId: params['tab_window_id'],
         display: params['display'],
         displays: params['displays']?.cast<int>(),
@@ -122,9 +131,7 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
         restoreWindowPosition(
           WindowType.RemoteDesktop,
           windowId: windowId(),
-          peerId: tabController.state.value.tabs.isEmpty
-              ? null
-              : tabController.state.value.tabs[0].key,
+          peerId: widget.params['id'],
           display: widget.params['display'],
         );
       });
@@ -146,7 +153,19 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
           ],
         ),
         pageViewBuilder: (pageView) => pageView,
-        labelGetter: DesktopTab.tablabelGetter,
+        labelGetter: (key) {
+          final page = tabController.widget(key) as RemotePage;
+          final label = DesktopTab.tablabelGetter(page.id);
+          if (tabController.state.value.tabs
+              .any((tab) => tab.key != key && tab.peerId == page.id)) {
+            final display = CurrentDisplayState.find(key).value;
+            final screen = display == kAllDisplayValue
+                ? translate('All monitors')
+                : '#${display + 1}';
+            return '$screen · ${label.value}'.obs;
+          }
+          return label;
+        },
         tabDragBuilder: _drag.buildTab,
         tabBuilder: (key, icon, label, themeConf) => Obx(() {
           final connectionType = ConnectionTypeState.find(key);
@@ -175,9 +194,7 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
                 if (e.kind != ui.PointerDeviceKind.mouse) {
                   return;
                 }
-                final remotePage = tabController.state.value.tabs
-                    .firstWhere((tab) => tab.key == key)
-                    .page as RemotePage;
+                final remotePage = tabController.widget(key) as RemotePage;
                 if (remotePage.ffi.ffiModel.pi.isSet.isTrue && e.buttons == 2) {
                   showRightMenu(
                     (CancelFunc cancelFunc) {
@@ -262,7 +279,7 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
     if (session == null ||
         !page.ffi.ffiModel.pi.isSet.value ||
         page.ffi.closed ||
-        !_moving.add(page.id)) {
+        !_moving.add(page.tabKey)) {
       return;
     }
     try {
@@ -283,9 +300,9 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
         'outside': outside,
         'can_split': tabController.length > 1,
       });
-      if (moved != true) _moving.remove(page.id);
+      if (moved != true) _moving.remove(page.tabKey);
     } catch (_) {
-      _moving.remove(page.id);
+      _moving.remove(page.tabKey);
       if (mounted) showToast(translate('Failed'));
     }
   }
@@ -293,9 +310,7 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
   // Note: Some dup code to ../widgets/remote_toolbar
   Widget _tabMenuBuilder(String key, CancelFunc cancelFunc) {
     final List<MenuEntryBase<String>> menu = [];
-    final remotePage = tabController.state.value.tabs
-        .firstWhere((tab) => tab.key == key)
-        .page as RemotePage;
+    final remotePage = tabController.widget(key) as RemotePage;
     final ffi = remotePage.ffi;
     final pi = ffi.ffiModel.pi;
     final perms = ffi.ffiModel.permissions;
@@ -337,7 +352,8 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
             Icons.restart_alt_rounded, translate('Restart remote device')),
         proc: () {
           cancelFunc();
-          showRestartRemoteDevice(pi, key, sessionId, ffi.dialogManager);
+          showRestartRemoteDevice(
+              pi, remotePage.id, sessionId, ffi.dialogManager);
         },
       ));
     }
@@ -382,9 +398,9 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
     return CapyLinkMenu(context, width: 252).attached(menu);
   }
 
-  void onRemoveId(String id) async {
-    _moving.remove(id);
-    _drag.cancelIfDragging(id);
+  void _onTabRemoved(String key) {
+    _moving.remove(key);
+    _drag.cancelIfDragging(key);
     if (tabController.state.value.tabs.isEmpty) {
       // Keep calling until the window status is hidden.
       //
@@ -405,9 +421,8 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
 
       loopCloseWindow();
     }
-    ConnectionTypeState.delete(id);
-    // Clean up relative mouse mode state for this peer.
-    stateGlobal.relativeMouseModeState.remove(id);
+    ConnectionTypeState.delete(key);
+    stateGlobal.relativeMouseModeState.remove(key);
     _update_remote_count();
   }
 
@@ -468,13 +483,19 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
         if (slot == null) return null;
         _drag.hover(null);
       }
-      if (tabController.state.value.tabs.any((tab) {
-        final page = tab.page;
-        return tab.key == id &&
-            (args['session_id'] != null ||
-                args['expectedRendezvous'] != null ||
-                (page is RemotePage && page.hasFixedRendezvous));
-      })) {
+      final existing = tabController.state.value.tabs
+          .firstWhereOrNull((tab) => tab.peerId == id);
+      final sessionId = args['session_id'];
+      if (existing != null && sessionId == null) {
+        await windowOnTop(windowId());
+        if (args['expectedRendezvous'] != null ||
+            (existing.page as RemotePage).hasFixedRendezvous) {
+          showToast(translate('Already exists'));
+          return false;
+        }
+        return tabController.jumpToByKey(existing.key);
+      }
+      if (sessionId != null && tabController.widget(sessionId) != null) {
         await windowOnTop(windowId());
         showToast(translate('Already exists'));
         return false;
@@ -547,8 +568,9 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
       } else if (call.method == kWindowEventActiveSession && target is String) {
         jumpOk = tabController.jumpTo(tabController.state.value.tabs.indexWhere((tab) {
           final page = tab.page;
-          return tab.key == target &&
-              (page is! RemotePage || !page.hasFixedRendezvous);
+          return page is RemotePage &&
+              page.id == target &&
+              !page.hasFixedRendezvous;
         }));
       } else {
         return false;
@@ -568,35 +590,40 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
       return jumpOk;
     } else if (call.method == kWindowEventGetRemoteList) {
       return tabController.state.value.tabs
-          .map((e) => e.key)
-          .toList()
+          .map((e) => e.peerId)
+          .toSet()
           .join(',');
     } else if (call.method == kWindowEventGetSessionIdList) {
       return tabController.state.value.tabs
-          .map((e) => '${e.key},${(e.page as RemotePage).ffi.sessionId}')
-          .toList()
+          .map((e) => '${e.peerId},${e.key}')
           .join(';');
     } else if (call.method == kWindowEventGetCachedSessionData) {
       // Ready to show new window and close old tab.
       final args = jsonDecode(call.arguments);
       final id = args['id'];
       final close = args['close'];
-      final remotePage = tabController.widget(id);
-      if (remotePage is! RemotePage || remotePage.mountedSessionId == null) {
+      // A transfer retains its session ID. A new monitor has its own ID
+      // and only needs the initiating device's cached peer information.
+      final source = close
+          ? tabController.widget(args['session_id'])
+          : tabController.state.value.tabs.firstWhereOrNull((tab) {
+              final page = tab.page as RemotePage;
+              return page.id == id && page.mountedSessionId != null;
+            })?.page;
+      if (source is! RemotePage ||
+          source.id != id ||
+          source.mountedSessionId == null) {
         return null;
       }
-      final model = remotePage.ffi.ffiModel;
+      final model = source.ffi.ffiModel;
       if (close) {
-        if (remotePage.mountedSessionId.toString() != args['session_id']) {
-          return null;
-        }
         model.cachedPeerData.peerInfo['tab_display'] = model.pi.currentDisplay;
       }
       returnValue = model.cachedPeerData.toString();
       if (close) {
-        remotePage.prepareForTabTransfer();
-        closeSessionOnDispose[id] = false;
-        tabController.closeBy(id);
+        source.prepareForTabTransfer();
+        closeSessionOnDispose[source.tabKey] = false;
+        tabController.closeBy(source.tabKey);
       }
     } else if (call.method == kWindowEventRemoteWindowCoords) {
       final remotePage =
@@ -652,13 +679,10 @@ class _RelativeMouseModeHint extends StatelessWidget {
         return const SizedBox.shrink();
       }
 
-      final remotePage = selectedTabInfo.page as RemotePage;
-      final String peerId = remotePage.id;
-
       // Use global state to check relative mouse mode (synced from InputModel).
       // This avoids timing issues with FFI registration.
       final isRelativeMouseMode =
-          stateGlobal.relativeMouseModeState[peerId] ?? false;
+          stateGlobal.relativeMouseModeState[selectedTabInfo.key] ?? false;
 
       if (!isRelativeMouseMode) {
         return const SizedBox.shrink();

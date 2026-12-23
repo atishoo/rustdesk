@@ -1,7 +1,7 @@
 LIBRARY "CustomActions"
 
 EXPORTS
-    CustomActionHello
+    SetProductDisplayName
     RemoveRuntimeGeneratedFiles
     TerminateProcesses
     AddFirewallRules

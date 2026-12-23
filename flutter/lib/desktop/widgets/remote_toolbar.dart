@@ -743,7 +743,7 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
     toolbarItems.add(_PinMenu(state: widget.state));
     toolbarItems.add(palette.separator(isHorizontal));
     toolbarItems.add(Obx(() {
-      final privacyModeState = PrivacyModeState.find(widget.id);
+      final privacyModeState = PrivacyModeState.find(widget.ffi.tabKey);
       if ((privacyModeState.isEmpty ||
               allowDisplaySwitchInPrivacyMode(pi, privacyModeState.value)) &&
           pi.displaysCount.value > 1 &&
@@ -758,7 +758,7 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
     }
 
     toolbarItems.add(Obx(() {
-      final privacyModeState = PrivacyModeState.find(widget.id);
+      final privacyModeState = PrivacyModeState.find(widget.ffi.tabKey);
       if ((privacyModeState.isEmpty ||
               allowDisplaySwitchInPrivacyMode(pi, privacyModeState.value)) &&
           pi.displaysCount.value > 1) {
@@ -884,7 +884,7 @@ class _MonitorCycle {
 
   PeerInfo get _pi => ffi.ffiModel.pi;
   int get total => _pi.displays.length;
-  int get _current => CurrentDisplayState.find(id).value;
+  int get _current => CurrentDisplayState.find(ffi.tabKey).value;
   bool get _inRange => _current >= 0 && _current < total;
 
   String get label => _inRange ? '${_current + 1}' : '*';
@@ -1031,7 +1031,7 @@ class _MonitorMenu extends StatelessWidget {
   Widget buildMonitorSegments(BuildContext context) {
     final palette = CapyLinkToolbar(context);
     final pi = ffi.ffiModel.pi;
-    final current = CurrentDisplayState.find(id).value;
+    final current = CurrentDisplayState.find(ffi.tabKey).value;
     final horizontal = _isHorizontalEdge(edge);
     final axis = horizontal ? Axis.horizontal : Axis.vertical;
     final inline = showMonitorsToolbar;
@@ -1061,7 +1061,7 @@ class _MonitorMenu extends StatelessWidget {
 
   Widget buildCameraMenu() {
     final pi = ffi.ffiModel.pi;
-    final current = CurrentDisplayState.find(id).value;
+    final current = CurrentDisplayState.find(ffi.tabKey).value;
     return _IconSubmenuButton(
       tooltip: 'Select camera',
       icon: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -1144,7 +1144,7 @@ class _MonitorMenu extends StatelessWidget {
     final pi = ffi.ffiModel.pi;
 
     buildMonitorButton(int i) => Obx(() {
-          RxInt display = CurrentDisplayState.find(id);
+          RxInt display = CurrentDisplayState.find(ffi.tabKey);
 
           final isAllMonitors = i == kAllDisplayValue;
           final width = SimpleWrapper<double>(0);
@@ -1189,7 +1189,7 @@ class _MonitorMenu extends StatelessWidget {
     final palette = CapyLinkToolbar(context);
     getMonitors() {
       final pi = ffi.ffiModel.pi;
-      RxInt display = CurrentDisplayState.find(id);
+      RxInt display = CurrentDisplayState.find(ffi.tabKey);
       final rect = ffi.ffiModel.globalDisplaysRect();
       if (rect == null) {
         return Offstage();
@@ -1266,7 +1266,7 @@ class _MonitorMenu extends StatelessWidget {
       // If show monitors in toolbar(`buildMultiMonitorMenu()`), then the menu will dismiss automatically.
       _menuDismissCallback(ffi);
     }
-    RxInt display = CurrentDisplayState.find(id);
+    RxInt display = CurrentDisplayState.find(ffi.tabKey);
     if (display.value != i) {
       final isChooseDisplayToOpenInNewWindow = pi.isSupportMultiDisplay &&
           bind.sessionGetDisplaysAsIndividualWindows(
@@ -1762,7 +1762,7 @@ class _DisplayMenuState extends State<_DisplayMenu> {
         toggles(),
       ];
       // privacy mode
-      final privacyModeState = PrivacyModeState.find(id);
+      final privacyModeState = PrivacyModeState.find(ffi.tabKey);
       if (ffi.connType == ConnType.defaultConn &&
           (pi.features.privacyMode || privacyModeState.isNotEmpty) &&
           (ffiModel.keyboard || privacyModeState.isNotEmpty)) {
@@ -2285,7 +2285,7 @@ class _ResolutionsMenuState extends State<_ResolutionsMenu> {
       return;
     }
     final lastGroupValue =
-        stateGlobal.getLastResolutionGroupValue(widget.id, pi.currentDisplay);
+        stateGlobal.getLastResolutionGroupValue(ffi.tabKey, pi.currentDisplay);
     if (lastGroupValue == _kCustomResolutionValue) {
       _groupValue = _kCustomResolutionValue;
     } else {
@@ -2349,7 +2349,7 @@ class _ResolutionsMenuState extends State<_ResolutionsMenu> {
       return;
     }
     stateGlobal.setLastResolutionGroupValue(
-        widget.id, pi.currentDisplay, value);
+        ffi.tabKey, pi.currentDisplay, value);
     if (value == null) return;
 
     int? w;
@@ -2990,7 +2990,7 @@ class _CloseMenu extends StatelessWidget {
         if (await showConnEndAuditDialogCloseCanceled(ffi: ffi)) {
           return;
         }
-        closeConnection(id: id);
+        closeConnection(id: ffi.tabKey);
       },
       danger: true,
     );
@@ -3761,7 +3761,7 @@ class _MinimizedMonitorSwitchButton extends StatelessWidget {
         return const Offstage();
       }
       if (cycle.total < 2) return const Offstage();
-      final privacyModeState = PrivacyModeState.find(id);
+      final privacyModeState = PrivacyModeState.find(ffi.tabKey);
       if (privacyModeState.isNotEmpty &&
           !allowDisplaySwitchInPrivacyMode(
               ffi.ffiModel.pi, privacyModeState.value)) {

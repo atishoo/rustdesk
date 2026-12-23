@@ -30,8 +30,7 @@ class StateGlobal {
 
   String _inputSource = '';
 
-  // Track relative mouse mode state for each peer connection.
-  // Key: peerId, Value: true if relative mouse mode is active.
+  // Relative mouse mode is scoped to the remote tab, including separate displays.
   // Note: This is session-only runtime state, NOT persisted to config.
   final RxMap<String, bool> relativeMouseModeState = <String, bool>{}.obs;
 
@@ -46,20 +45,17 @@ class StateGlobal {
   RxDouble get resizeEdgeSize => _resizeEdgeSize;
   RxDouble get windowBorderWidth => _windowBorderWidth;
 
-  resetLastResolutionGroupValues(String peerId) {
-    _lastResolutionGroupValues[peerId] = {};
+  resetLastResolutionGroupValues(String tabKey) {
+    _lastResolutionGroupValues.remove(tabKey);
   }
 
   setLastResolutionGroupValue(
-      String peerId, int currentDisplay, String? value) {
-    if (!_lastResolutionGroupValues.containsKey(peerId)) {
-      _lastResolutionGroupValues[peerId] = {};
-    }
-    _lastResolutionGroupValues[peerId]![currentDisplay] = value;
+      String tabKey, int currentDisplay, String? value) {
+    (_lastResolutionGroupValues[tabKey] ??= {})[currentDisplay] = value;
   }
 
-  String? getLastResolutionGroupValue(String peerId, int currentDisplay) {
-    return _lastResolutionGroupValues[peerId]?[currentDisplay];
+  String? getLastResolutionGroupValue(String tabKey, int currentDisplay) {
+    return _lastResolutionGroupValues[tabKey]?[currentDisplay];
   }
 
   setWindowId(int id) => _windowId = id;

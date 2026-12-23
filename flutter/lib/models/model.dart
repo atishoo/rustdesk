@@ -68,6 +68,7 @@ class CachedPeerData {
 
   bool secure = false;
   bool direct = false;
+  bool inputBlocked = false;
   String streamType = '';
 
   CachedPeerData();
@@ -81,6 +82,7 @@ class CachedPeerData {
       'permissions': permissions,
       'secure': secure,
       'direct': direct,
+      'inputBlocked': inputBlocked,
       'streamType': streamType,
     });
   }
@@ -97,6 +99,7 @@ class CachedPeerData {
       });
       data.secure = map['secure'];
       data.direct = map['direct'];
+      data.inputBlocked = map['inputBlocked'];
       data.streamType = map['streamType'];
       return data;
     } catch (e) {
@@ -115,7 +118,6 @@ class FfiModel with ChangeNotifier {
   Timer? _pendingRestoreTimer;
   Rect? _rect;
 
-  var _inputBlocked = false;
   final _permissions = <String, bool>{};
   bool? _secure;
   bool? _direct;
@@ -159,7 +161,7 @@ class FfiModel with ChangeNotifier {
 
   PeerInfo get pi => _pi;
 
-  bool get inputBlocked => _inputBlocked;
+  String _tabKey(String peerId) => parent.target?.tabKey ?? peerId;
 
   bool get touchMode => _touchMode;
 
@@ -171,10 +173,6 @@ class FfiModel with ChangeNotifier {
 
   bool get viewOnly => _viewOnly;
   bool get showMyCursor => _showMyCursor;
-
-  set inputBlocked(v) {
-    _inputBlocked = v;
-  }
 
   FfiModel(this.parent) {
     clear();
@@ -230,7 +228,8 @@ class FfiModel with ChangeNotifier {
     });
     // Only inited at remote page
     if (parent.target?.connType == ConnType.defaultConn) {
-      KeyboardEnabledState.find(id).value = _permissions['keyboard'] != false;
+      KeyboardEnabledState.find(_tabKey(id)).value =
+          _permissions['keyboard'] != false;
     }
 
     // If keyboard permission was revoked while relative mouse mode is active,
@@ -256,7 +255,6 @@ class FfiModel with ChangeNotifier {
     _cancelPendingMonitorRestore();
     _secure = null;
     _direct = null;
-    _inputBlocked = false;
     _timer?.cancel();
     _timer = null;
     _androidDocumentPickerActive = false;
@@ -275,7 +273,7 @@ class FfiModel with ChangeNotifier {
     _secure = secure;
     _direct = direct;
     try {
-      var connectionType = ConnectionTypeState.find(peerId);
+      var connectionType = ConnectionTypeState.find(_tabKey(peerId));
       connectionType.setSecure(secure);
       connectionType.setDirect(direct);
       connectionType.setStreamType(streamType);
@@ -310,7 +308,7 @@ class FfiModel with ChangeNotifier {
   }
 
   clearPermissions() {
-    _inputBlocked = false;
+    cachedPeerData.inputBlocked = false;
     _permissions.clear();
   }
 
@@ -322,6 +320,7 @@ class FfiModel with ChangeNotifier {
       'link': '',
     }, sessionId, peerId);
     updatePrivacyMode(data.updatePrivacyMode, sessionId, peerId);
+    updateBlockInputState(data.inputBlocked, peerId);
     setConnectionType(peerId, data.secure, data.direct, data.streamType);
     await handlePeerInfo(data.peerInfo, peerId, true);
     if (data.lastCursorId.isNotEmpty) {
@@ -344,7 +343,7 @@ class FfiModel with ChangeNotifier {
         closeConnection(
             id: type == ConnType.portForward || type == ConnType.rdp
                 ? portForwardTabKey(peerId, type == ConnType.rdp)
-                : peerId);
+                : _tabKey(peerId));
       } else if (name == 'toast') {
         handleToast(evt, sessionId, peerId);
       } else if (name == 'set_multiple_windows_session') {
@@ -408,7 +407,7 @@ class FfiModel with ChangeNotifier {
       } else if (name == 'update_quality_status') {
         parent.target?.qualityMonitorModel.updateQualityStatus(evt);
       } else if (name == 'update_block_input_state') {
-        updateBlockInputState(evt, peerId);
+        updateBlockInputState(evt['input_state'] == 'on', peerId);
       } else if (name == 'update_privacy_mode') {
         updatePrivacyMode(evt, sessionId, peerId);
       } else if (name == 'show_elevation') {
@@ -419,7 +418,7 @@ class FfiModel with ChangeNotifier {
       } else if (name == 'switch_back') {
         final peer_id = evt['peer_id'].toString();
         await bind.sessionSwitchSides(sessionId: sessionId);
-        closeConnection(id: peer_id);
+        closeConnection(id: _tabKey(peer_id));
       } else if (name == 'portable_service_running') {
         _handlePortableServiceRunning(peerId, evt);
       } else if (name == 'on_url_scheme_received') {
@@ -441,7 +440,7 @@ class FfiModel with ChangeNotifier {
       } else if (name == 'update_voice_call_state') {
         parent.target?.serverModel.updateVoiceCallState(evt);
       } else if (name == 'fingerprint') {
-        FingerprintState.find(peerId).value = evt['fingerprint'] ?? '';
+        FingerprintState.find(_tabKey(peerId)).value = evt['fingerprint'] ?? '';
       } else if (name == "sync_peer_hash_password_to_personal_ab") {
         if (desktopType == DesktopType.main || isWeb || isMobile) {
           final id = evt['id'];
@@ -825,7 +824,7 @@ class FfiModel with ChangeNotifier {
 
     if (!_pi.isSupportMultiUiSession) {
       try {
-        CurrentDisplayState.find(peerId).value = display;
+        CurrentDisplayState.find(_tabKey(peerId)).value = display;
       } catch (e) {
         //
       }
@@ -1046,7 +1045,7 @@ class FfiModel with ChangeNotifier {
     if (showNoteEdit) {
       await showConnEndAuditDialogCloseCanceled(
           ffi: parent.target!, type: type, title: title, text: text);
-      closeConnection();
+      closeConnection(sessionId: sessionId);
     } else {
       VoidCallback? onSubmit;
       if (noteAllowed && hasRetry) {
@@ -1056,7 +1055,7 @@ class FfiModel with ChangeNotifier {
           _timer = null;
           await showConnEndAuditDialogCloseCanceled(
               ffi: ffi, type: type, title: title, text: text);
-          closeConnection();
+          closeConnection(sessionId: sessionId);
         };
       }
       msgBox(sessionId, type, title, text, link, dialogManager,
@@ -1120,13 +1119,13 @@ class FfiModel with ChangeNotifier {
           ffi: parent.target!, type: type, title: title, text: text2)) {
         return;
       }
-      closeConnection();
+      closeConnection(sessionId: sessionId);
       return;
     }
 
     dialogManager.show(tag: '$sessionId-$type', (setState, close, context) {
       onClose() {
-        closeConnection();
+        closeConnection(sessionId: sessionId);
         close();
       }
 
@@ -1170,7 +1169,7 @@ class FfiModel with ChangeNotifier {
   void showConnectedWaitingForImage(OverlayDialogManager dialogManager,
       SessionID sessionId, String type, String title, String text) {
     onClose() {
-      closeConnection();
+      closeConnection(sessionId: sessionId);
     }
 
     if (waitForFirstImage.isFalse) return;
@@ -1387,7 +1386,7 @@ class FfiModel with ChangeNotifier {
     }
 
     try {
-      CurrentDisplayState.find(peerId).value = _pi.currentDisplay;
+      CurrentDisplayState.find(_tabKey(peerId)).value = _pi.currentDisplay;
     } catch (e) {
       //
     }
@@ -1488,7 +1487,7 @@ class FfiModel with ChangeNotifier {
     }
 
     _pi.isSet.value = true;
-    stateGlobal.resetLastResolutionGroupValues(peerId);
+    stateGlobal.resetLastResolutionGroupValues(_tabKey(peerId));
 
     if (isDesktop || isWebDesktop) {
       // checkDesktopKeyboardMode may change the keyboard mode if the current
@@ -1573,7 +1572,7 @@ class FfiModel with ChangeNotifier {
     );
     _pi.currentDisplay = 0;
     try {
-      CurrentDisplayState.find(peerId).value = _pi.currentDisplay;
+      CurrentDisplayState.find(_tabKey(peerId)).value = _pi.currentDisplay;
     } catch (e) {
       //
     }
@@ -1775,7 +1774,7 @@ class FfiModel with ChangeNotifier {
       }
       _pi.currentDisplay = int.parse(evt['display_idx']);
       try {
-        CurrentDisplayState.find(peerId).value = _pi.currentDisplay;
+        CurrentDisplayState.find(_tabKey(peerId)).value = _pi.currentDisplay;
       } catch (e) {
         //
       }
@@ -1795,17 +1794,17 @@ class FfiModel with ChangeNotifier {
     pi.currentDisplay = display;
     updateCurDisplay(sessionId, updateCursorPos: updateCursorPos);
     try {
-      CurrentDisplayState.find(peerId).value = display;
+      CurrentDisplayState.find(_tabKey(peerId)).value = display;
     } catch (e) {
       //
     }
   }
 
-  updateBlockInputState(Map<String, dynamic> evt, String peerId) {
-    _inputBlocked = evt['input_state'] == 'on';
+  updateBlockInputState(bool blocked, String peerId) {
+    cachedPeerData.inputBlocked = blocked;
     notifyListeners();
     try {
-      BlockInputState.find(peerId).value = evt['input_state'] == 'on';
+      BlockInputState.find(_tabKey(peerId)).value = blocked;
     } catch (e) {
       //
     }
@@ -1821,10 +1820,10 @@ class FfiModel with ChangeNotifier {
             sessionId: sessionId, arg: 'privacy-mode-impl-key');
         // For compatibility, version < 1.2.4, the default value is 'privacy_mode_impl_mag'.
         final initDefaultPrivacyMode = 'privacy_mode_impl_mag';
-        PrivacyModeState.find(peerId).value =
+        PrivacyModeState.find(_tabKey(peerId)).value =
             privacyModeImpl ?? initDefaultPrivacyMode;
       } else {
-        PrivacyModeState.find(peerId).value = '';
+        PrivacyModeState.find(_tabKey(peerId)).value = '';
       }
     } catch (e) {
       //
@@ -1839,10 +1838,11 @@ class FfiModel with ChangeNotifier {
     // current our flutter code quality is fucking shit now. !!!!!!!!!!!!!!!!
     try {
       if (value) {
-        ShowRemoteCursorState.find(id).value = value;
+        ShowRemoteCursorState.find(_tabKey(id)).value = value;
       } else {
-        ShowRemoteCursorState.find(id).value = bind.sessionGetToggleOptionSync(
-            sessionId: sessionId, arg: 'show-remote-cursor');
+        ShowRemoteCursorState.find(_tabKey(id)).value =
+            bind.sessionGetToggleOptionSync(
+                sessionId: sessionId, arg: 'show-remote-cursor');
       }
     } catch (e) {
       //
@@ -2542,7 +2542,7 @@ class CanvasModel with ChangeNotifier {
   void activateLocalCursor() {
     if (isDesktop || isWebDesktop) {
       try {
-        RemoteCursorMovedState.find(id).value = false;
+        RemoteCursorMovedState.find(parent.target?.tabKey ?? id).value = false;
       } catch (e) {
         //
       }
@@ -2558,7 +2558,8 @@ class CanvasModel with ChangeNotifier {
         parent.target!.cursorModel.moveLocal(x, y);
       } else {
         try {
-          RemoteCursorMovedState.find(id).value = false;
+          RemoteCursorMovedState.find(parent.target?.tabKey ?? id).value =
+              false;
         } catch (e) {
           //
         }
@@ -3717,7 +3718,7 @@ class CursorModel with ChangeNotifier {
   /// Whether the desktop paints the peer's cursor over the remote image.
   @protected
   bool get showsRemoteCursor {
-    final tag = ShowRemoteCursorState.tag(parent.target?.id ?? '');
+    final tag = ShowRemoteCursorState.tag(parent.target?.tabKey ?? '');
     return Get.isRegistered<RxBool>(tag: tag) &&
         Get.find<RxBool>(tag: tag).value;
   }
@@ -3832,7 +3833,7 @@ class CursorModel with ChangeNotifier {
     _x = double.parse(evt['x']);
     _y = double.parse(evt['y']);
     try {
-      RemoteCursorMovedState.find(id).value = true;
+      RemoteCursorMovedState.find(parent.target?.tabKey ?? id).value = true;
     } catch (e) {
       //
     }
@@ -4041,6 +4042,12 @@ enum ConnType {
 
 String portForwardTabKey(String id, bool isRdp) =>
     isRdp ? 'rdp:$id' : 'tcp:$id';
+
+// Desktop monitor tabs share a peer ID, but have independent UI sessions.
+extension SessionTabKey on FFI {
+  String get tabKey =>
+      desktopType == DesktopType.remote ? sessionId.toString() : id;
+}
 
 /// Flutter state manager and data communication with the Rust core.
 class FFI {

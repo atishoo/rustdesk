@@ -1,5 +1,7 @@
 [Desktop Entry]
 Name=卡皮远控
+Name[en]=Capylink
+Name[zh]=卡皮远控
 NoDisplay=true
 MimeType=x-scheme-handler/capylink;
 TryExec=capylink

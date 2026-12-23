@@ -9,11 +9,12 @@ script:
  # 32x32 icon
  - for i in {32,64,128}; do mkdir -p ./AppDir/usr/share/icons/hicolor/$i\x$i/apps/; cp ../res/$i\x$i.png ./AppDir/usr/share/icons/hicolor/$i\x$i/apps/capylink.png; done
  - mkdir -p ./AppDir/usr/share/icons/hicolor/scalable/apps/; cp ../res/scalable.svg ./AppDir/usr/share/icons/hicolor/scalable/apps/capylink.svg
- # desktop file
- # - sed -i "s/Icon=\/usr\/share\/capylink\/files\/capylink.png/Icon=capylink/g" ./AppDir/usr/share/applications/capylink.desktop
  - rm -rf ./AppDir/usr/share/applications
 AppDir:
   path: ./AppDir
+  after_runtime:
+    - sed -i '/^Name=/d' ./AppDir/capylink.desktop
+    - sed -n '/^$/q; /^Name/p' ../res/capylink.desktop >> ./AppDir/capylink.desktop
   app_info:
     id: capylink
     name: capylink

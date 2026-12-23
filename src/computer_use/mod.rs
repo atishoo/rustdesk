@@ -126,7 +126,10 @@ fn run() -> io::Result<()> {
                 hbb_common::config::Config::get_existing_key_pair().ok_or_else(|| {
                     io::Error::new(
                         io::ErrorKind::NotFound,
-                        "Enable remote Computer Use and reopen Capylink to initialize the desktop key.",
+                        format!(
+                            "Enable remote Computer Use and reopen {} to initialize the desktop key.",
+                            crate::lang::app_display_name()
+                        ),
                     )
                 })?;
             writeln!(

@@ -50,11 +50,12 @@ class RemotePage extends StatefulWidget {
     this.isSharedPassword,
     this.expectedRendezvous,
   }) : super(key: key) {
-    initSharedStates(id);
+    initSharedStates(tabKey);
   }
 
   final String id;
   final SessionID? sessionId;
+  String get tabKey => sessionId?.toString() ?? id;
   final int? tabWindowId;
   final int? display;
   final List<int>? displays;
@@ -100,7 +101,7 @@ class RemotePage extends StatefulWidget {
 
   @override
   State<RemotePage> createState() {
-    final state = _RemotePageState(id);
+    final state = _RemotePageState(tabKey);
     _lastState.value = state;
     return state;
   }
@@ -160,15 +161,11 @@ class _RemotePageState extends State<RemotePage>
 
   SessionID get sessionId => _ffi.sessionId;
 
-  _RemotePageState(String id) {
-    _initStates(id);
-  }
-
-  void _initStates(String id) {
-    _zoomCursor = PeerBoolOption.find(id, kOptionZoomCursor);
-    _showRemoteCursor = ShowRemoteCursorState.find(id);
-    _keyboardEnabled = KeyboardEnabledState.find(id);
-    _remoteCursorMoved = RemoteCursorMovedState.find(id);
+  _RemotePageState(String tabKey) {
+    _zoomCursor = PeerBoolOption.find(tabKey, kOptionZoomCursor);
+    _showRemoteCursor = ShowRemoteCursorState.find(tabKey);
+    _keyboardEnabled = KeyboardEnabledState.find(tabKey);
+    _remoteCursorMoved = RemoteCursorMovedState.find(tabKey);
   }
 
   @override
@@ -182,7 +179,7 @@ class _RemotePageState extends State<RemotePage>
       _tabStateSubscription =
           widget.tabController?.state.listen(_onMacOSTabStateChanged);
     }
-    Get.put<FFI>(_ffi, tag: widget.id);
+    Get.put<FFI>(_ffi, tag: widget.tabKey);
     _ffi.imageModel.addCallbackOnFirstImage((String peerId) {
       _ffi.canvasModel.activateLocalCursor();
       showKBLayoutTypeChooserIfNeeded(
@@ -248,7 +245,9 @@ class _RemotePageState extends State<RemotePage>
     _blockableOverlayState.applyFfi(_ffi);
     // Call onSelected in post frame callback, since we cannot guarantee that the callback will not call setState.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      widget.tabController?.onSelected?.call(widget.id);
+      if (mounted && _isSelectedTab) {
+        widget.tabController?.onSelected?.call(widget.tabKey);
+      }
     });
 
     // Register callback to cancel debounce timer when relative mouse mode is disabled
@@ -311,7 +310,7 @@ class _RemotePageState extends State<RemotePage>
     final selected = tabState.selected;
     return selected >= 0 &&
         selected < tabState.tabs.length &&
-        tabState.tabs[selected].key == widget.id;
+        tabState.tabs[selected].key == widget.tabKey;
   }
 
   // Every Windows requestFocus() must pass this, or a blocking dialog or an
@@ -677,7 +676,7 @@ class _RemotePageState extends State<RemotePage>
 
   @override
   Future<void> dispose() async {
-    final closeSession = closeSessionOnDispose.remove(widget.id) ?? true;
+    final closeSession = closeSessionOnDispose.remove(widget.tabKey) ?? true;
 
     // https://github.com/flutter/flutter/issues/64935
     if (isMacOS) {
@@ -723,8 +722,9 @@ class _RemotePageState extends State<RemotePage>
           overlays: SystemUiOverlay.values);
     }
     WakelockManager.disable(_uniqueKey);
-    await Get.delete<FFI>(tag: widget.id);
-    removeSharedStates(widget.id);
+    await Get.delete<FFI>(tag: widget.tabKey);
+    stateGlobal.resetLastResolutionGroupValues(widget.tabKey);
+    removeSharedStates(widget.tabKey);
   }
 
   Widget emptyOverlay() => BlockableOverlay(
@@ -996,7 +996,7 @@ class _RemotePageState extends State<RemotePage>
           canvasModel: _ffi.canvasModel,
           inputModel: _ffi.inputModel,
           child: Builder(builder: (context) {
-            final peerDisplay = CurrentDisplayState.find(widget.id);
+            final peerDisplay = CurrentDisplayState.find(widget.tabKey);
             return Obx(
               () => _ffi.ffiModel.pi.isSet.isFalse
                   ? Container(color: Colors.transparent)

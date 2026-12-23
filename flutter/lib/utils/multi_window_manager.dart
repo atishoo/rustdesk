@@ -150,7 +150,7 @@ class CapyLinkMultiWindowManager {
       Rect? screenRect, int windowType) async {
     final isCamera = windowType == WindowType.ViewCamera.index;
     final windowIDs = isCamera ? _viewCameraWindows : _remoteDesktopWindows;
-    if (windowIDs.length > 1) {
+    if (!isCamera || windowIDs.length > 1) {
       for (final windowId in windowIDs) {
         if (await DesktopMultiWindow.invokeMethod(
             windowId,

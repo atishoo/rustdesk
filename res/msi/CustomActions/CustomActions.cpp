@@ -12,23 +12,12 @@
 
 #pragma comment(lib, "Shlwapi.lib")
 
-UINT __stdcall CustomActionHello(
-    __in MSIHANDLE hInstall)
+UINT __stdcall SetProductDisplayName(__in MSIHANDLE hInstall)
 {
-    HRESULT hr = S_OK;
-    DWORD er = ERROR_SUCCESS;
-
-    hr = WcaInitialize(hInstall, "CustomActionHello");
-    ExitOnFailure(hr, "Failed to initialize");
-
-    WcaLog(LOGMSG_STANDARD, "Initialized.");
-
-    // TODO: Add your custom action code here.
-    WcaLog(LOGMSG_STANDARD, "================= Example CustomAction Hello");
-
-LExit:
-    er = SUCCEEDED(hr) ? ERROR_SUCCESS : ERROR_INSTALL_FAILURE;
-    return WcaFinalize(er);
+    if (PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_ENGLISH) {
+        return MsiSetPropertyW(hInstall, L"ProductName", L"Capylink");
+    }
+    return ERROR_SUCCESS;
 }
 
 // Helper function to safely delete a file using handle-based deletion.
@@ -505,6 +494,7 @@ UINT __stdcall CreateStartService(__in MSIHANDLE hInstall)
     LPWSTR pwz = NULL;
     LPWSTR pwzData = NULL;
     LPWSTR svcName = NULL;
+    LPWSTR displayName = NULL;
     LPWSTR svcBinary = NULL;
     wchar_t szSvcDisplayName[500] = { 0 };
     DWORD cchSvcDisplayName = sizeof(szSvcDisplayName) / sizeof(szSvcDisplayName[0]);
@@ -522,7 +512,12 @@ UINT __stdcall CreateStartService(__in MSIHANDLE hInstall)
     WcaLog(LOGMSG_STANDARD, "Try create start service : %ls", svcParams);
 
     svcName = svcParams;
-    svcBinary = wcschr(svcParams, L';');
+    displayName = wcschr(svcParams, L'|');
+    if (!displayName) {
+        goto LExit;
+    }
+    *displayName++ = L'\0';
+    svcBinary = wcschr(displayName, L'|');
     if (svcBinary == NULL) {
         WcaLog(LOGMSG_STANDARD, "Failed to find binary : %ls", svcParams);
         goto LExit;
@@ -530,7 +525,7 @@ UINT __stdcall CreateStartService(__in MSIHANDLE hInstall)
     svcBinary[0] = L'\0';
     svcBinary += 1;
 
-    hr = StringCchPrintfW(szSvcDisplayName, cchSvcDisplayName, L"%ls Service", svcName);
+    hr = StringCchPrintfW(szSvcDisplayName, cchSvcDisplayName, L"%ls Service", displayName);
     ExitOnFailure(hr, "Failed to compose a resource identifier string");
     if (MyCreateServiceW(svcName, szSvcDisplayName, svcBinary)) {
         WcaLog(LOGMSG_STANDARD, "Service \"%ls\" is created.", svcName);

@@ -1848,11 +1848,16 @@ pub fn install_me(options: &str, path: String, silent: bool, debug: bool) -> Res
         reg_value_desktop_shortcuts = "1".to_owned();
     }
     if options.contains("startmenu") {
+        let uninstall = if display_name == crate::lang::default_display_name("en") {
+            "Uninstall"
+        } else {
+            "卸载"
+        };
         shortcuts = format!(
             "{shortcuts}
 md \"{start_menu}\"
 copy /Y \"{tmp_path}\\{app_name}.lnk\" \"{start_menu}\\{display_name}.lnk\"
-copy /Y \"{tmp_path}\\Uninstall {app_name}.lnk\" \"{start_menu}\\卸载 {display_name}.lnk\"
+copy /Y \"{tmp_path}\\Uninstall {app_name}.lnk\" \"{start_menu}\\{uninstall} {display_name}.lnk\"
      "
         );
         reg_value_start_menu_shortcuts = "1".to_owned();
@@ -2032,6 +2037,14 @@ fn get_uninstall(kill_self: bool, uninstall_printer: bool) -> ResultType<String>
         bail!("MSI product code was not found in {subkey}");
     }
 
+    // A system language change must not leave the installed desktop shortcut behind.
+    let app_name = crate::get_app_name();
+    let display_name = get_reg_of(&subkey, "DisplayName");
+    let display_name = if matches_display_name(&app_name, &display_name) {
+        display_name
+    } else {
+        crate::lang::app_display_name()
+    };
     let mut uninstall_cert_cmd = "".to_string();
     let mut uninstall_printer_cmd = "".to_string();
     if let Ok(exe) = std::env::current_exe() {
@@ -2056,8 +2069,6 @@ fn get_uninstall(kill_self: bool, uninstall_printer: bool) -> ResultType<String>
     ",
         before_uninstall=get_before_uninstall(kill_self)?,
         uninstall_amyuni_idd=get_uninstall_amyuni_idd(),
-        display_name = crate::lang::app_display_name(),
-        app_name = crate::get_app_name(),
     ))
 }
 
@@ -3979,9 +3990,19 @@ fn get_msi_product_code(subkey: &str, installer_state: Option<bool>) -> ResultTy
     match parse_msi_product_code_from_uninstall_string(&uninstall_string, subkey)? {
         Some(product_code) => Ok(Some(product_code)),
         None if installer_state == Some(true) => {
-            msi_registry::find_product_code(&crate::lang::app_display_name())
+            msi_registry::find_product_code(&crate::get_app_name())
         }
         None => Ok(None),
+    }
+}
+
+fn matches_display_name(app_name: &str, display_name: &str) -> bool {
+    if app_name == "capylink" {
+        ["zh", "en"].iter().any(|locale| {
+            display_name.eq_ignore_ascii_case(crate::lang::default_display_name(locale))
+        })
+    } else {
+        display_name.eq_ignore_ascii_case(app_name)
     }
 }
 
@@ -4003,7 +4024,7 @@ fn is_msi_uninstall_entry_in_view(subkey: &str, wow: bool, app_name: &str) -> Re
 }
 
 fn get_msi_uninstall_subkey(product_code: &str) -> ResultType<String> {
-    let app_name = crate::lang::app_display_name();
+    let app_name = crate::get_app_name();
     let subkey = get_subkey(product_code, false);
     if is_msi_uninstall_entry_in_view(&subkey, false, &app_name)? {
         return Ok(subkey);
@@ -4231,12 +4252,13 @@ fn get_import_config(exe: &str) -> String {
     format!("
 sc stop {app_name}
 sc delete {app_name}
-sc create {app_name} binpath= \"\\\"{exe}\\\" --import-config \\\"{config_path}\\\"\" start= auto DisplayName= \"{app_name} Service\"
+sc create {app_name} binpath= \"\\\"{exe}\\\" --import-config \\\"{config_path}\\\"\" start= auto DisplayName= \"{display_name} Service\"
 sc start {app_name}
 sc stop {app_name}
 sc delete {app_name}
 ",
     app_name = crate::get_app_name(),
+    display_name = crate::lang::app_display_name(),
 )
 }
 
@@ -4252,10 +4274,11 @@ if exist \"%PROGRAMDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\{ap
     } else {
         let exe = escape_nested_cmd_ampersands(exe);
         format!("
-sc create {app_name} binpath= \"\\\"{exe}\\\" --service\" start= auto DisplayName= \"{app_name} Service\"
+sc create {app_name} binpath= \"\\\"{exe}\\\" --service\" start= auto DisplayName= \"{display_name} Service\"
 sc start {app_name}
 ",
-    app_name = crate::get_app_name())
+    app_name = crate::get_app_name(),
+    display_name = crate::lang::app_display_name())
     }
 }
 

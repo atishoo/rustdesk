@@ -47,6 +47,6 @@ This file contains the declaration of all the localizable strings.
 
 	<String Id="MyInstallDirDlgDesktopShortcuts" Value="Create desktop icon" />
 	<String Id="MyInstallDirDlgStartMenuShortcuts" Value="Create start menu shortcuts" />
-	<String Id="MyInstallDirDlgPrinter" Value="Install capylink Printer" />
+	<String Id="MyInstallDirDlgPrinter" Value="Install [ProductName] Printer" />
 
 </WixLocalization>

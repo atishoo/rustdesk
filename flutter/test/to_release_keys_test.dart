@@ -32,9 +32,11 @@ List<LogicalKeyboardKey> _replayed(InputModel input) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  // InputModel keeps only a weak reference to its owning session.
+  final session = _Session();
 
   test('replays the release of each Alt key still held', () {
-    final input = InputModel(WeakReference(_Session()));
+    final input = InputModel(WeakReference(session));
     input.handleKeyDownEventModifiers(
         _down(PhysicalKeyboardKey.altLeft, LogicalKeyboardKey.altLeft));
     input.handleKeyDownEventModifiers(
@@ -50,7 +52,7 @@ void main() {
   });
 
   test('replays the release of a held AltGr', () {
-    final input = InputModel(WeakReference(_Session()));
+    final input = InputModel(WeakReference(session));
     input.handleKeyDownEventModifiers(
         _down(PhysicalKeyboardKey.altRight, LogicalKeyboardKey.altGraph));
     expect(_replayed(input), [LogicalKeyboardKey.altGraph]);

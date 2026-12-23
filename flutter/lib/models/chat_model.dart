@@ -359,9 +359,6 @@ class ChatModel with ChangeNotifier {
     if (!isDesktop && chatIconOverlayEntry == null) {
       showChatIconOverlay();
     }
-    if (id == clientModeID && _isChatOverlayHide()) {
-      await toggleChatOverlay();
-    }
     late final ChatUser chatUser;
     if (id == clientModeID) {
       chatUser = ChatUser(
@@ -369,24 +366,28 @@ class ChatModel with ChangeNotifier {
         id: peerId,
       );
 
-      if (isDesktop) {
-        if (Get.isRegistered<DesktopTabController>()) {
-          DesktopTabController tabController = Get.find<DesktopTabController>();
-          var index = tabController.state.value.tabs
-              .indexWhere((e) => e.key == session.id);
-          final notSelected =
-              index >= 0 && tabController.state.value.selected != index;
-          // minisized: top and switch tab
-          // not minisized: add count
-          if (await WindowController.fromWindowId(stateGlobal.windowId)
-              .isMinimized()) {
-            windowOnTop(stateGlobal.windowId);
-            if (notSelected) {
-              tabController.jumpTo(index);
-            }
-          } else {
-            if (notSelected) {
-              UnreadChatCountState.find(peerId).value += 1;
+      // All displays receive the message. Only one tab should show the alert.
+      final controller = isDesktop && Get.isRegistered<DesktopTabController>()
+          ? Get.find<DesktopTabController>()
+          : null;
+      final state = controller?.state.value;
+      final selected =
+          state == null || state.tabs.isEmpty ? null : state.selectedTabInfo;
+      final target = selected?.peerId == peerId
+          ? selected
+          : state?.tabs.firstWhereOrNull((tab) => tab.peerId == peerId);
+      if (controller == null || target?.key == session.tabKey) {
+        if (_isChatOverlayHide()) await toggleChatOverlay();
+        if (controller != null) {
+          final minimized =
+              await WindowController.fromWindowId(stateGlobal.windowId)
+                  .isMinimized();
+          if (minimized) windowOnTop(stateGlobal.windowId);
+          if (target != selected && controller.widget(session.tabKey) != null) {
+            if (minimized) {
+              controller.jumpToByKey(session.tabKey);
+            } else {
+              UnreadChatCountState.find(session.tabKey).value += 1;
             }
           }
         }

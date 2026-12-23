@@ -44,6 +44,8 @@ class TabInfo {
   final Widget page;
   late final anchor = GlobalKey();
 
+  String get peerId => page is RemotePage ? (page as RemotePage).id : key;
+
   TabInfo(
       {required this.key,
       required this.label,
@@ -206,16 +208,21 @@ class DesktopTabController {
       jumpTo(state.value.tabs.indexWhere((tab) => tab.key == key),
           callOnSelected: callOnSelected);
 
-  bool jumpToByKeyAndDisplay(String key, int display, {bool isCamera = false}) {
+  bool jumpToByKeyAndDisplay(String id, int display, {bool isCamera = false}) {
     for (int i = 0; i < state.value.tabs.length; i++) {
       final tab = state.value.tabs[i];
-      if (tab.key == key) {
-        final ffi = isCamera
-            ? (tab.page as ViewCameraPage).ffi
-            : (tab.page as RemotePage).ffi;
-        if (ffi.ffiModel.pi.currentDisplay == display) {
-          return jumpTo(i, callOnSelected: true);
-        }
+      final page = tab.page;
+      if (page is RemotePage &&
+          page.id == id &&
+          page.mountedSessionId != null &&
+          page.ffi.ffiModel.pi.currentDisplay == display) {
+        return jumpTo(i);
+      }
+      if (isCamera &&
+          page is ViewCameraPage &&
+          tab.key == id &&
+          page.ffi.ffiModel.pi.currentDisplay == display) {
+        return jumpTo(i);
       }
     }
     return false;
@@ -1378,7 +1385,9 @@ class _TabState extends State<_Tab> with RestorationMixin {
   }
 
   @override
-  String? get restorationId => "_Tab${widget.label.value}";
+  String? get restorationId => widget.tabType == DesktopTabType.remoteScreen
+      ? "_Tab${widget.tabInfoKey}"
+      : "_Tab${widget.label.value}";
 
   @override
   void restoreState(RestorationBucket? oldBucket, bool initialRestore) {

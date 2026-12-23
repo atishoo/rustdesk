@@ -173,13 +173,14 @@ fn connect_to_rustdesk(remote: bool) -> Result<UnixStream> {
     let directory =
         Path::new(std::ffi::OsStr::from_bytes(base.to_bytes())).join("rustdesk-computer-use");
     let socket = directory.join("tool.sock");
+    let app_name = crate::lang::app_display_name();
     let unavailable =
-        "请在 macOS 14 或更高版本中打开卡皮远控，检查「设置 → 常规 → 设备辅助控制」。";
-    let owner = std::fs::symlink_metadata(&directory).map_err(|_| unavailable)?;
+        format!("请在 macOS 14 或更高版本中打开{app_name}，检查「设置 → 常规 → 设备辅助控制」。");
+    let owner = std::fs::symlink_metadata(&directory).map_err(|_| unavailable.as_str())?;
     if owner.uid() != uid || !owner.file_type().is_dir() || owner.mode() & 0o077 != 0 {
         return Err("Untrusted Computer Use socket directory.".into());
     }
-    let endpoint = std::fs::symlink_metadata(&socket).map_err(|_| unavailable)?;
+    let endpoint = std::fs::symlink_metadata(&socket).map_err(|_| unavailable.as_str())?;
     if endpoint.uid() != uid || !endpoint.file_type().is_socket() || endpoint.mode() & 0o077 != 0 {
         return Err("Untrusted Computer Use socket.".into());
     }
@@ -192,7 +193,7 @@ fn connect_to_rustdesk(remote: bool) -> Result<UnixStream> {
         return Err("The Computer Use endpoint belongs to a different user.".into());
     }
     crate::ipc::ensure_peer_executable_matches_current_by_fd(stream.as_raw_fd(), "computer_use")
-        .map_err(|error| format!("无法验证卡皮远控的设备辅助控制服务，{error}"))?;
+        .map_err(|error| format!("无法验证{app_name}的设备辅助控制服务，{error}"))?;
     stream
         .set_read_timeout(Some(Duration::from_secs(30)))
         .map_err(|error| error.to_string())?;

@@ -20,6 +20,13 @@ using ServiceHandle = std::unique_ptr<std::remove_pointer_t<SC_HANDLE>,
 constexpr DWORD kStopTimeoutMilliseconds = 30000;
 constexpr DWORD kPollIntervalMilliseconds = 100;
 
+inline const wchar_t* DisplayName(const wchar_t* name) {
+  if (std::wcscmp(name, L"capylink") != 0) return name;
+  return PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_ENGLISH
+             ? L"Capylink"
+             : L"\u5361\u76ae\u8fdc\u63a7";
+}
+
 inline DWORD StopService(SC_HANDLE service) {
   SERVICE_STATUS_PROCESS status{};
   DWORD bytes_needed = 0;
@@ -89,7 +96,7 @@ inline DWORD InstallService(const wchar_t* name, const wchar_t* executable,
   }
   const std::wstring binary_path =
       L"\"" + std::wstring(executable) + L"\" --service";
-  const std::wstring display_name = std::wstring(name) + L" Service";
+  const std::wstring display_name = std::wstring(DisplayName(name)) + L" Service";
   ServiceHandle manager(
       OpenSCManagerW(nullptr, nullptr,
                      SC_MANAGER_CONNECT | SC_MANAGER_CREATE_SERVICE),

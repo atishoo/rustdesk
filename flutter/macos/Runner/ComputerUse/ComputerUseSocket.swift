@@ -85,7 +85,7 @@ enum ComputerUseSocket {
         defer { close(lock) }
         if flock(lock, LOCK_EX | LOCK_NB) == -1 {
             if errno == EWOULDBLOCK {
-                throw ComputerUseFailure.message("另一个卡皮远控进程正在运行设备辅助控制。")
+                throw ComputerUseFailure.message("另一个\(MacComputerUse.appName)进程正在运行设备辅助控制。")
             }
             throw systemError("lock")
         }
@@ -172,7 +172,7 @@ enum ComputerUseSocket {
                         if approved {
                             serve(client)
                         } else {
-                            _ = writeResponse(["ok": false, "error": "session_denied: 会话已被拒绝或未能获批。请保持卡皮远控主窗口打开，以便审批新会话。"], to: client)
+                            _ = writeResponse(["ok": false, "error": "session_denied: 会话已被拒绝或未能获批。请保持\(MacComputerUse.appName)主窗口打开，以便审批新会话。"], to: client)
                         }
                     }
                 }
@@ -202,7 +202,7 @@ enum ComputerUseSocket {
         switch origin {
         case .local:
             alert.messageText = "允许本机进程使用设备辅助控制吗？"
-            alert.informativeText = "本机进程（PID \(processID)）请求通过卡皮远控查看并操作应用。仅在你发起了这次会话时允许。"
+            alert.informativeText = "本机进程（PID \(processID)）请求通过\(MacComputerUse.appName)查看并操作应用。仅在你发起了这次会话时允许。"
         case .remote:
             alert.messageText = "允许远程使用设备辅助控制吗？"
             alert.informativeText = "远程调用方已获得你所配置服务器的授权，正在请求查看这台 Mac 上的应用窗口和截图，并操作应用。授权仅对该调用方的本次会话有效，连续 2 分钟无操作后自动结束。请确认这是你预期的远程会话再允许。"

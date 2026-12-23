@@ -180,11 +180,11 @@ static void my_application_activate(GApplication* application) {
   if (use_header_bar) {
     GtkHeaderBar* header_bar = GTK_HEADER_BAR(gtk_header_bar_new());
     gtk_widget_show(GTK_WIDGET(header_bar));
-    gtk_header_bar_set_title(header_bar, "卡皮远控");
+    gtk_header_bar_set_title(header_bar, g_get_application_name());
     gtk_header_bar_set_show_close_button(header_bar, TRUE);
     gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
   } else {
-    gtk_window_set_title(window, "卡皮远控");
+    gtk_window_set_title(window, g_get_application_name());
   }
 
   // auto bdw = bitsdojo_window_from(window); // <--- add this line
@@ -277,6 +277,10 @@ static void my_application_class_init(MyApplicationClass* klass) {
 static void my_application_init(MyApplication* self) {}
 
 MyApplication* my_application_new() {
+  const char* language = g_get_language_names()[0];
+  const bool english = g_ascii_strncasecmp(language, "en", 2) == 0 &&
+                       (language[2] == '\0' || strchr("_-.@", language[2]));
+  g_set_application_name(english ? "Capylink" : "卡皮远控");
   return MY_APPLICATION(g_object_new(my_application_get_type(),
                                      "application-id", APPLICATION_ID,
                                      "flags", G_APPLICATION_NON_UNIQUE,

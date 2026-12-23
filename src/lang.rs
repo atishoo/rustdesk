@@ -196,13 +196,27 @@ fn resolve_lang(saved_lang: &str, locale: &str, cjk_fallback: bool) -> String {
     }
 }
 
-const DESKTOP: bool = cfg!(not(any(target_os = "android", target_os = "ios")));
+pub(crate) fn default_display_name(locale: &str) -> &'static str {
+    match locale.split(['-', '_', '.', '@']).next() {
+        Some(language) if language.eq_ignore_ascii_case("en") => "Capylink",
+        _ => cn::T["capylink"],
+    }
+}
+
+// Use the same UI language as the launcher, independent of the in-app language.
+fn system_display_name() -> &'static str {
+    #[cfg(target_os = "linux")]
+    let locale = gtk::glib::language_names().into_iter().next();
+    #[cfg(not(target_os = "linux"))]
+    let locale = sys_locale::get_locale();
+    default_display_name(locale.as_deref().unwrap_or_default())
+}
 
 // Window lookup and display must use the same name regardless of the UI language.
 pub(crate) fn app_display_name() -> String {
     let name = crate::get_app_name();
-    if DESKTOP && name == "capylink" {
-        cn::T["capylink"].to_owned()
+    if name == "capylink" {
+        system_display_name().to_owned()
     } else {
         name
     }
@@ -279,30 +293,34 @@ pub fn translate_locale(name: String, locale: &str) -> String {
     };
     let (name, placeholder_value) = extract_placeholder(&name);
     let standard = crate::is_capylink();
-    let brand_name = if DESKTOP && standard {
-        cn::T["capylink"]
-    } else {
-        m.get("capylink")
-            .copied()
-            .filter(|value| !value.is_empty())
-            .unwrap_or("capylink")
-    };
     let replace = |s: &&str| {
         let mut s = s.to_string();
         // Only brand known UI strings, never raw paths, URLs or substituted user data.
-        if DESKTOP && standard && s.contains("capylink") && cn::T.contains_key(name.as_str()) {
-            s = s.replace("capylink", brand_name);
+        if standard && cn::T.contains_key(name.as_str()) {
+            for brand in [cn::T["capylink"], "capylink", "CapyLink"] {
+                if s.contains(brand) {
+                    s = s.replace(brand, system_display_name());
+                }
+            }
+            if name == "android_input_permission_tip2" {
+                s = s.replace("卡皮远控 Input", "卡皮远控输入服务");
+            }
         }
         if let Some(value) = placeholder_value.as_ref() {
-            let value = if value == "capylink" {
-                brand_name
+            let value = if standard && value == "capylink" {
+                system_display_name()
             } else {
                 value.as_str()
             };
             s = s.replace("{}", value);
         }
         if !standard {
-            s = s.replace(brand_name, "capylink");
+            let translated_brand = m
+                .get("capylink")
+                .copied()
+                .filter(|value| !value.is_empty())
+                .unwrap_or("capylink");
+            s = s.replace(translated_brand, "capylink");
             if s.contains("capylink")
                 && !name.starts_with("upgrade_capylink_server_pro")
                 && name != "powered_by_me"
@@ -366,6 +384,16 @@ fn extract_placeholder(input: &str) -> (String, Option<String>) {
 }
 
 mod test {
+    #[test]
+    fn app_name_uses_english_only_for_english_systems() {
+        for locale in ["en", "en-GB", "EN_US.UTF-8"] {
+            assert_eq!(super::default_display_name(locale), "Capylink");
+        }
+        for locale in ["zh-Hans", "zh_TW", "de-DE", "ja", ""] {
+            assert_eq!(super::default_display_name(locale), "卡皮远控");
+        }
+    }
+
     #[test]
     fn test_extract_placeholders() {
         use super::extract_placeholder as f;

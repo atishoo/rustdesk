@@ -29,10 +29,12 @@
 		<UIRef Id="WixUI_ErrorProgressText" />
 
 		<InstallUISequence>
+			<Custom Action="SetProductDisplayName" Before="AppSearch" Condition="AppName = &quot;capylink&quot;" />
 			<Show Dialog="UI_AnotherAppDialog" Before="WelcomeDlg" Condition="NOT Installed AND (APP_WINDOWS_INSTALLER=&quot;#0&quot; OR APP_WINDOWS_INSTALLER32=&quot;#0&quot;)"/>
 		</InstallUISequence>
 
 		<InstallExecuteSequence>
+			<Custom Action="SetProductDisplayName" Before="AppSearch" Condition="AppName = &quot;capylink&quot;" />
 			<Custom Action="BlockSelfInstalledApp" After="AppSearch" Condition="NOT Installed AND (APP_WINDOWS_INSTALLER=&quot;#0&quot; OR APP_WINDOWS_INSTALLER32=&quot;#0&quot;)" />
 			<InstallExecute After="RemoveExistingProducts" />
 

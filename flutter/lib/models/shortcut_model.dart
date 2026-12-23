@@ -369,7 +369,7 @@ void registerSessionShortcutActions(
   // view via these shortcuts.
   void switchDisplayBy(int delta) {
     final pi = ffi.ffiModel.pi;
-    final privacyMode = PrivacyModeState.find(ffi.id).value;
+    final privacyMode = PrivacyModeState.find(ffi.tabKey).value;
     if (privacyMode.isNotEmpty &&
         !allowDisplaySwitchInPrivacyMode(pi, privacyMode)) {
       return;
@@ -408,7 +408,7 @@ void registerSessionShortcutActions(
   // view never engages.
   ffi.shortcutModel.register(kShortcutActionSwitchDisplayAll, () {
     final pi = ffi.ffiModel.pi;
-    final privacyMode = PrivacyModeState.find(ffi.id).value;
+    final privacyMode = PrivacyModeState.find(ffi.tabKey).value;
     if (privacyMode.isNotEmpty &&
         !allowDisplaySwitchInPrivacyMode(pi, privacyMode)) {
       return;
@@ -428,7 +428,7 @@ void registerSessionShortcutActions(
     void switchTabBy(int delta) {
       final tabs = tabController.state.value.tabs;
       if (tabs.length <= 1) return;
-      final cur = tabs.indexWhere((t) => t.key == ffi.id);
+      final cur = tabs.indexWhere((t) => t.key == ffi.tabKey);
       if (cur < 0) return;
       final next = (cur + delta + tabs.length) % tabs.length;
       tabController.jumpTo(next);
@@ -444,12 +444,12 @@ void registerSessionShortcutActions(
     // through the same path as a menu close.
     ffi.shortcutModel.register(kShortcutActionCloseTab, () async {
       if (await desktopTryShowTabAuditDialogCloseCancelled(
-        id: ffi.id,
+        id: ffi.tabKey,
         tabController: tabController,
       )) {
         return;
       }
-      tabController.closeBy(ffi.id);
+      tabController.closeBy(ffi.tabKey);
     });
   }
 
@@ -561,7 +561,7 @@ void registerSessionShortcutActions(
   ffi.shortcutModel.register(kShortcutActionPlugOutAllVirtualDisplays, () {
     if (ffi.connType != ConnType.defaultConn ||
         !showVirtualDisplayMenu(ffi) ||
-        PrivacyModeState.find(ffi.id).value.isNotEmpty ||
+        PrivacyModeState.find(ffi.tabKey).value.isNotEmpty ||
         (ffi.ffiModel.pi.isAmyuniIdd &&
             ffi.ffiModel.pi.amyuniVirtualDisplayCount == 0)) {
       return;
@@ -595,7 +595,7 @@ void registerSessionShortcutActions(
   bool checkPrivacyModeAllowed(String implKey) {
     final ffiModel = ffi.ffiModel;
     final pi = ffiModel.pi;
-    final privacyMode = PrivacyModeState.find(ffi.id).value;
+    final privacyMode = PrivacyModeState.find(ffi.tabKey).value;
     if (ffi.connType != ConnType.defaultConn ||
         ffiModel.viewOnly ||
         (privacyMode.isEmpty &&
@@ -634,7 +634,7 @@ void registerSessionShortcutActions(
     bind.sessionTogglePrivacyMode(
       sessionId: sessionId,
       implKey: implKey,
-      on: PrivacyModeState.find(ffi.id).value != implKey,
+      on: PrivacyModeState.find(ffi.tabKey).value != implKey,
     );
   });
   ffi.shortcutModel.register(kShortcutActionPrivacyMode2, () {
@@ -644,7 +644,7 @@ void registerSessionShortcutActions(
     bind.sessionTogglePrivacyMode(
       sessionId: sessionId,
       implKey: implKey,
-      on: PrivacyModeState.find(ffi.id).value != implKey,
+      on: PrivacyModeState.find(ffi.tabKey).value != implKey,
     );
   });
 

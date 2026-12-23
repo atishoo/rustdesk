@@ -1,6 +1,9 @@
 <resources>
-    <string name="app_name">capylink</string>
-    <string name="input_service_label">capylink Input</string>
-    <string name="accessibility_service_description">Allow other devices to control your phone using virtual touch, when capylink screen sharing is established</string>
-    <string name="foreground_service_special_use_subtype">Keeps the capylink remote desktop host available for authorized unattended connections and foreground notifications without starting screen capture before user approval.</string>
+    <string name="app_name">卡皮远控</string>
+    <string name="input_service_label">卡皮远控输入服务</string>
+    <string name="accessibility_service_description">卡皮远控共享屏幕后，允许其他设备通过模拟触控操作此手机。</string>
+    <string name="foreground_service_special_use_subtype">保持卡皮远控在线，以便接收已授权的无人值守连接并显示前台通知。用户同意后才会开始捕获屏幕。</string>
+    <string name="boot_started">%1$s已启动</string>
+    <string name="service_channel_name">%1$s服务</string>
+    <string name="service_channel_description">%1$s服务通知</string>
 </resources>

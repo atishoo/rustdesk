@@ -18,6 +18,7 @@ enum ComputerUseFailure: LocalizedError {
 
 @available(macOS 14, *)
 enum MacComputerUse {
+    static let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "卡皮远控"
     private static let textLimit = 8192 // Matches the MCP tool schemas in src/computer_use/mod.rs.
 
     fileprivate struct Window: Sendable {
@@ -63,7 +64,7 @@ enum MacComputerUse {
         }
 
         guard AXIsProcessTrusted() else {
-            throw ComputerUseFailure.message("请在系统设置中为卡皮远控开启「辅助功能」权限。")
+            throw ComputerUseFailure.message("请在系统设置中为\(MacComputerUse.appName)开启「辅助功能」权限。")
         }
 
         guard let previousObservation, previousObservation.window.id == window.id,
@@ -313,7 +314,7 @@ enum MacComputerUse {
         if request["include_ax"] as? Bool ?? true {
             do {
                 guard AXIsProcessTrusted() else {
-                    throw ComputerUseFailure.message("请在系统设置中为卡皮远控开启「辅助功能」权限。")
+                    throw ComputerUseFailure.message("请在系统设置中为\(MacComputerUse.appName)开启「辅助功能」权限。")
                 }
                 let root = try accessibilityWindow(window, application: application)
                 initialFocus = try? keyboardTarget(application, root: root, window: window)
@@ -344,7 +345,7 @@ enum MacComputerUse {
                 result["screenshotWidth"] = image.1
                 result["screenshotHeight"] = image.2
             } else {
-                result["screenshotUnavailable"] = "无法捕获窗口。请检查卡皮远控的屏幕录制权限和目标窗口状态。"
+                result["screenshotUnavailable"] = "无法捕获窗口。请检查\(MacComputerUse.appName)的屏幕录制权限和目标窗口状态。"
             }
         }
         guard windows().contains(where: { $0.id == window.id && $0.pid == window.pid && $0.bounds == window.bounds }) else {

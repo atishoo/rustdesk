@@ -36,7 +36,8 @@ class BootReceiver : BroadcastReceiver() {
                 action = ACT_INIT_MEDIA_PROJECTION_AND_SERVICE
                 putExtra(EXT_INIT_FROM_BOOT, true)
             }
-            Toast.makeText(context, "capylink is Open", Toast.LENGTH_LONG).show()
+            val message = context.getString(R.string.boot_started, context.getString(R.string.app_name))
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(it)
             } else {

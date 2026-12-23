@@ -96,7 +96,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
         command_line_arguments.end());
   }
 
-  std::wstring app_name = L"\u5361\u76ae\u8fdc\u63a7";
+  std::wstring app_name = service_control::DisplayName(L"capylink");
   FUNC_CAPYLINK_GET_APP_NAME get_capylink_app_name = (FUNC_CAPYLINK_GET_APP_NAME)GetProcAddress(hInstance, "get_capylink_app_name");
   if (get_capylink_app_name) {
     wchar_t app_name_buffer[512] = {0};
