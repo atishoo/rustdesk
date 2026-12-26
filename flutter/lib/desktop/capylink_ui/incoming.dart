@@ -8,6 +8,7 @@ import '../../models/server_model.dart';
 import '../../utils/platform_channel.dart';
 import 'detail_page.dart';
 import 'main_window.dart';
+import 'session_tools.dart' show sessionToolButton;
 
 ({Color color, String label, IconData icon}) _status(
     BuildContext context, Client client) {
@@ -90,7 +91,8 @@ class IncomingPage extends StatelessWidget {
               style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 14),
-            OutlinedButton.icon(
+            FilledButton.icon(
+              style: sessionToolButton(),
               onPressed: retry,
               icon: const Icon(Icons.refresh_rounded, size: 17),
               label: Text(translate('Retry')),

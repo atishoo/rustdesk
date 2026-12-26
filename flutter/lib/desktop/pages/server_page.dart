@@ -128,19 +128,19 @@ class _DesktopServerPageState extends State<DesktopServerPage>
 
 class ConnectionManager extends StatefulWidget {
   static void open() {
-    const label = 'Incoming connection';
     final tabs = Get.find<DesktopTabController>();
     tabs.add(TabInfo(
-      key: label,
-      label: label,
+      key: kTabLabelIncomingPage,
+      label: kTabLabelIncomingPage,
       selectedIcon: Icons.devices,
       unselectedIcon: Icons.devices_outlined,
       page: ChangeNotifierProvider.value(
-        key: const ValueKey(label),
+        key: const ValueKey(kTabLabelIncomingPage),
         value: gFFI.serverModel,
-        child: Obx(() => tabs.state.value.selectedTabInfo.key == label
-            ? ConnectionManager()
-            : const SizedBox.shrink()),
+        child: Obx(() =>
+            tabs.state.value.selectedTabInfo.key == kTabLabelIncomingPage
+                ? ConnectionManager()
+                : const SizedBox.shrink()),
       ),
     ));
   }

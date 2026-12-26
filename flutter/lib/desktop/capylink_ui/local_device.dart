@@ -255,7 +255,10 @@ class _LocalDevicePaneState extends State<LocalDevicePane> {
             ),
             if (incomingOnly) ...[
               const Center(child: UpdateNotice()),
-              const IncomingConnections(),
+              const Padding(
+                padding: capyScrollPadding,
+                child: IncomingConnections(),
+              ),
             ],
           ],
         );
@@ -361,57 +364,51 @@ class IncomingConnections extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
     return Obx(() {
       final count = stateGlobal.incomingConnCount.value;
+      if (count <= 0) return const SizedBox.shrink();
       final video = stateGlobal.videoConnCount.value;
-      final active = count > 0;
-      final label = translate('Incoming connection');
-      final color = active
-          ? (dark ? Colors.orangeAccent : const Color(0xffa24008))
-          : Theme.of(context).textTheme.bodyMedium?.color;
       return Align(
-        alignment: Alignment.centerRight,
-        child: Material(
-          color: active ? Colors.orange.withAlpha(31) : Colors.transparent,
-          textStyle: capyButtonTextStyle(context),
-          borderRadius: capyButtonCorners,
-          child: InkWell(
-            borderRadius: capyButtonCorners,
-            mouseCursor: SystemMouseCursors.click,
-            onTap: () {
-              FocusManager.instance.primaryFocus?.unfocus();
-              ConnectionManager.open();
-            },
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon(
-                    active
-                        ? Icons.screen_share_outlined
-                        : Icons.devices_outlined,
-                    size: 20,
-                    color: color),
-                const SizedBox(width: 9),
-                Flexible(
-                  fit: active ? FlexFit.tight : FlexFit.loose,
-                  child: Text(
-                    [
-                      active ? '$label ($count)' : label,
-                      if (active && video > 0)
-                        "${translate('Screen sharing')} ($video)",
-                    ].join('  ·  '),
-                    style: TextStyle(color: color, fontWeight: FontWeight.w500),
-                  ),
+        alignment: AlignmentDirectional.centerEnd,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: SizedBox.square(
+            dimension: 48,
+            child: Tooltip(
+              verticalOffset: 36,
+              message: [
+                "${translate('Incoming connection')} ($count)",
+                if (video > 0) "${translate('Screen sharing')} ($video)",
+              ].join('  ·  '),
+              child: FloatingActionButton(
+                heroTag: null,
+                shape: const CircleBorder(),
+                backgroundColor: MyTheme.accent,
+                foregroundColor: Colors.white,
+                hoverColor: Colors.black12,
+                elevation: 3,
+                hoverElevation: 5,
+                onPressed: () {
+                  FocusManager.instance.primaryFocus?.unfocus();
+                  ConnectionManager.open();
+                },
+                child: Stack(
+                  alignment: AlignmentDirectional.topEnd,
+                  children: [
+                    Align(
+                      alignment: const Alignment(0, .25),
+                      child: Icon(video > 0
+                          ? Icons.screen_share_outlined
+                          : Icons.devices_outlined),
+                    ),
+                    Badge(
+                      label: Text(count > 99 ? '99+' : '$count'),
+                      backgroundColor: Colors.deepOrange.shade700,
+                      textColor: Colors.white,
+                    ),
+                  ],
                 ),
-                if (active) ...[
-                  const SizedBox(width: 8),
-                  Text(translate('Manage'),
-                      style:
-                          TextStyle(color: color, fontWeight: FontWeight.w600)),
-                  Icon(Icons.chevron_right, size: 18, color: color),
-                ],
-              ]),
+              ),
             ),
           ),
         ),

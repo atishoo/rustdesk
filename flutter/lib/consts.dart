@@ -265,6 +265,7 @@ const String kUrlActionClose = "close";
 
 const String kTabLabelHomePage = "Home";
 const String kTabLabelSettingPage = "Settings";
+const String kTabLabelIncomingPage = "Incoming connection";
 
 const String kWindowPrefix = "wm_";
 const int kWindowMainId = 0;
