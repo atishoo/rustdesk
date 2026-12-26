@@ -165,8 +165,18 @@ enum ComputerUseSocket {
                 service.release(client)
                 return
             }
+            if origin == .remote {
+                defer { service.release(client) }
+                // Only the in-process authenticated account worker may use the remote channel.
+                guard processID == getpid(), service.canDispatch else {
+                    _ = writeResponse(["ok": false, "error": "session_denied: Invalid remote session."], to: client)
+                    return
+                }
+                serve(client)
+                return
+            }
             DispatchQueue.main.async {
-                approve(client, processID: processID, origin: origin) { approved in
+                approve(client, processID: processID) { approved in
                     sessionQueue.async {
                         defer { service.release(client) }
                         if approved {
@@ -192,21 +202,15 @@ enum ComputerUseSocket {
         }
     }
 
-    @MainActor private static func approve(_ client: Int32, processID: pid_t, origin: SessionOrigin, completion: @escaping (Bool) -> Void) {
+    @MainActor private static func approve(_ client: Int32, processID: pid_t, completion: @escaping (Bool) -> Void) {
         guard service.owns(client), service.canDispatch, let window = approvalWindow,
               window.isVisible, !window.isMiniaturized, window.attachedSheet == nil else {
             completion(false)
             return
         }
         let alert = NSAlert()
-        switch origin {
-        case .local:
-            alert.messageText = "允许本机进程使用设备辅助控制吗？"
-            alert.informativeText = "本机进程（PID \(processID)）请求通过\(MacComputerUse.appName)查看并操作应用。仅在你发起了这次会话时允许。"
-        case .remote:
-            alert.messageText = "允许远程使用设备辅助控制吗？"
-            alert.informativeText = "远程调用方已获得你所配置服务器的授权，正在请求查看这台 Mac 上的应用窗口和截图，并操作应用。授权仅对该调用方的本次会话有效，连续 2 分钟无操作后自动结束。请确认这是你预期的远程会话再允许。"
-        }
+        alert.messageText = "允许本机进程使用设备辅助控制吗？"
+        alert.informativeText = "本机进程（PID \(processID)）请求通过\(MacComputerUse.appName)查看并操作应用。仅在你发起了这次会话时允许。"
         alert.addButton(withTitle: "拒绝")
         alert.addButton(withTitle: "允许本次会话")
         let deadline = ProcessInfo.processInfo.systemUptime + 20

@@ -77,31 +77,13 @@ pub(super) fn run_cli_if_requested() {
 }
 
 fn run() -> io::Result<()> {
-    let option = std::env::args_os().nth(2);
-    let option = option.as_deref().and_then(std::ffi::OsStr::to_str);
-    if matches!(
-        option,
-        Some("--device-identity" | "--enable-remote" | "--disable-remote")
-    ) {
-        if crate::platform::is_root() {
+    if let Some(option) = std::env::args_os().nth(2) {
+        if option != "--license" {
             return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "Configure remote Computer Use from the signed-in desktop user's account.",
+                io::ErrorKind::InvalidInput,
+                "Usage: --computer-use [--license]",
             ));
         }
-        #[cfg(windows)]
-        if crate::platform::windows::is_elevated(None).map_err(io::Error::other)? {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "Configure remote Computer Use from the signed-in desktop user's account.",
-            ));
-        }
-    }
-    if matches!(option, Some("--enable-remote" | "--disable-remote")) {
-        crate::load_custom_client();
-        return crate::hbbs_http::computer_use::set_enabled(option == Some("--enable-remote"));
-    }
-    if matches!(option, Some("--license" | "--device-identity")) {
         #[cfg(windows)]
         {
             use std::os::windows::io::AsRawHandle;
@@ -114,34 +96,7 @@ fn run() -> io::Result<()> {
             }
         }
         let mut output = io::stdout().lock();
-        if option == Some("--license") {
-            output.write_all(include_bytes!("OpenComputerUse-LICENSE.txt"))?;
-        } else {
-            crate::load_custom_client();
-            #[cfg(windows)]
-            let id = crate::ipc::get_id();
-            #[cfg(not(windows))]
-            let id = hbb_common::config::Config::get_id();
-            let (_, key) =
-                hbb_common::config::Config::get_existing_key_pair().ok_or_else(|| {
-                    io::Error::new(
-                        io::ErrorKind::NotFound,
-                        format!(
-                            "Enable remote Computer Use and reopen {} to initialize the desktop key.",
-                            crate::lang::app_display_name()
-                        ),
-                    )
-                })?;
-            writeln!(
-                output,
-                "{}",
-                json!({
-                    "device-id": id,
-                    "device-uuid": crate::encode64(hbb_common::get_uuid()),
-                    "public-key": crate::encode64(key),
-                })
-            )?;
-        }
+        output.write_all(include_bytes!("OpenComputerUse-LICENSE.txt"))?;
         return output.flush();
     }
     #[cfg(windows)]

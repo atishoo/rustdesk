@@ -73,8 +73,6 @@ class PlatformFFI {
   static get localeName => window.navigator.language;
   CapylinkImpl get ffiBind => _ffiBind;
 
-  void setComputerUseMainWindowActive(bool active) {}
-
   static Future<String> getVersion() async {
     throw UnimplementedError();
   }

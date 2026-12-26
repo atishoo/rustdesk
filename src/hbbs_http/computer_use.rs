@@ -1,17 +1,17 @@
 use std::{
     fs, io,
-    sync::{mpsc, Arc, Mutex},
+    sync::{mpsc, Arc},
     time::{Duration, Instant},
 };
 
 use hbb_common::{
-    config::{self, Config, Socks5Server},
+    config::{self, Config, LocalConfig, Socks5Server},
     proxy::{Proxy, ProxyScheme},
     sha2::{Digest, Sha256},
     sodiumoxide::crypto::sign,
     tokio::{
         self,
-        sync::{oneshot, watch},
+        sync::{oneshot, Notify},
         time::sleep,
     },
     ResultType,
@@ -25,12 +25,8 @@ const POLL_TIMEOUT: Duration = Duration::from_secs(30);
 const RESULT_TIMEOUT: Duration = Duration::from_secs(12);
 const MAX_REQUEST_WINDOW: Duration = Duration::from_secs(35);
 const SESSION_IDLE_TIMEOUT: Duration = Duration::from_secs(120);
-const ENABLED_DEPLOYMENT: &str = "computer-use-deployment";
 
-static WINDOW_WORKER: Mutex<Option<watch::Sender<bool>>> = Mutex::new(None);
-#[cfg(feature = "flutter")]
-static MAIN_WINDOW_ELIGIBLE: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
+pub(super) static ACCOUNT_CHANGED: Notify = Notify::const_new();
 
 fn allowed_api(api: &str) -> bool {
     let (Ok(url), Ok(public)) = (
@@ -49,40 +45,6 @@ fn allowed_api(api: &str) -> bool {
         && url.fragment().is_none()
 }
 
-pub(crate) fn set_enabled(enabled: bool) -> io::Result<()> {
-    let path = Config::path(ENABLED_DEPLOYMENT);
-    if !enabled {
-        return match fs::remove_file(path) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-            result => result,
-        };
-    }
-    let (api, deployment) = super::account_login_context();
-    if !allowed_api(&api) {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "Remote Computer Use requires a self-hosted HTTP or HTTPS API.",
-        ));
-    }
-    let parent = path
-        .parent()
-        .filter(|path| !path.as_os_str().is_empty())
-        .ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::NotFound,
-                "User configuration directory unavailable.",
-            )
-        })?;
-    fs::create_dir_all(parent)?;
-    fs::write(path, deployment)
-}
-
-fn enabled_deployment() -> Option<String> {
-    fs::read_to_string(Config::path(ENABLED_DEPLOYMENT))
-        .ok()
-        .filter(|value| !value.is_empty())
-}
-
 #[derive(PartialEq)]
 struct Binding {
     api: String,
@@ -95,7 +57,6 @@ struct Binding {
 
 impl Binding {
     async fn current() -> Option<Self> {
-        let enabled = enabled_deployment()?;
         #[cfg(windows)]
         let id = crate::ipc::get_config_async("id", 1000)
             .await
@@ -107,8 +68,7 @@ impl Binding {
         let id = Config::get_id();
         let options = super::account_options_async().await;
         let (api, _, _, deployment) = super::account_deployment(&options);
-        if enabled != deployment
-            || !allowed_api(&api)
+        if !allowed_api(&api)
             || config::option2bool(
                 "stop-service",
                 options.get("stop-service").map_or("", String::as_str),
@@ -119,10 +79,7 @@ impl Binding {
         let proxy = crate::ipc::get_socks_async(1000).await;
         let [token, binding] = super::confirmed_account_options()?;
         let token = super::bound_account_token(token, binding, &deployment);
-        if token.is_empty()
-            || id.is_empty()
-            || enabled_deployment().as_deref() != Some(deployment.as_str())
-        {
+        if token.is_empty() || id.is_empty() {
             return None;
         }
         Some(Self {
@@ -242,11 +199,7 @@ impl DesktopWork {
     }
 }
 
-fn desktop_executor(
-    deployment: String,
-    active: watch::Receiver<bool>,
-    worker_lock: Arc<fs::File>,
-) -> std::io::Result<mpsc::Sender<DesktopWork>> {
+fn desktop_executor(worker_lock: Arc<fs::File>) -> std::io::Result<mpsc::Sender<DesktopWork>> {
     let (send, receive) = mpsc::channel::<DesktopWork>();
     std::thread::Builder::new()
         .name("computer-use-desktop".into())
@@ -282,14 +235,8 @@ fn desktop_executor(
                         continue;
                     }
                 }
-                let enabled = enabled_deployment().as_deref() == Some(deployment.as_str());
-                if !*active.borrow() {
-                    work.fail("The main window closed before Computer Use dispatch.".into());
-                    continue;
-                }
-                if !enabled {
-                    work.fail("Remote Computer Use was disabled before dispatch.".into());
-                    continue;
+                if work.result.is_closed() {
+                    break;
                 }
                 if Instant::now() >= work.deadline {
                     work.fail("Computer Use request expired before dispatch.".into());
@@ -311,42 +258,18 @@ fn desktop_executor(
 }
 
 pub(crate) fn main_window_startup() {
+    if config::is_disable_account() {
+        return;
+    }
     #[cfg(windows)]
     if !matches!(crate::platform::windows::is_elevated(None), Ok(false)) {
         return;
     }
-    #[cfg(feature = "flutter")]
-    MAIN_WINDOW_ELIGIBLE.store(true, std::sync::atomic::Ordering::Release);
-    #[cfg(not(feature = "flutter"))]
-    set_main_window_active(true);
-}
-
-#[cfg(feature = "flutter")]
-#[no_mangle]
-pub extern "C" fn capylink_computer_use_main_window_active(active: bool) {
-    if MAIN_WINDOW_ELIGIBLE.load(std::sync::atomic::Ordering::Acquire) {
-        set_main_window_active(active);
-    }
-}
-
-fn set_main_window_active(active: bool) {
-    let mut worker = WINDOW_WORKER.lock().unwrap();
-    if !active {
-        if let Some(worker) = worker.take() {
-            worker.send_replace(false);
-        }
-        return;
-    }
-    if worker.as_ref().is_some_and(|worker| !worker.is_closed()) || enabled_deployment().is_none() {
-        return;
-    }
-    let (active, updates) = watch::channel(true);
-    match std::thread::Builder::new()
+    if let Err(error) = std::thread::Builder::new()
         .name("computer-use-network".into())
-        .spawn(move || run(updates))
+        .spawn(run)
     {
-        Ok(_) => *worker = Some(active),
-        Err(error) => hbb_common::log::error!("Could not start Computer Use worker: {error}"),
+        hbb_common::log::error!("Could not start Computer Use worker: {error}");
     }
 }
 
@@ -354,6 +277,9 @@ fn try_worker_lock(path: &std::path::Path) -> io::Result<Option<fs::File>> {
     #[cfg(unix)]
     use std::os::unix::fs::OpenOptionsExt;
 
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
     let mut options = fs::OpenOptions::new();
     options.read(true).write(true).create(true).truncate(false);
     #[cfg(unix)]
@@ -412,16 +338,17 @@ fn strict_client(config: Option<&Socks5Server>) -> ResultType<reqwest::Client> {
 }
 
 #[tokio::main(flavor = "current_thread")]
-async fn run(mut active: watch::Receiver<bool>) {
-    let desktop_active = active.clone();
-    tokio::select! {
-        biased;
-        _ = active.changed() => {},
-        _ = run_while_active(desktop_active) => {},
+async fn run() {
+    loop {
+        tokio::select! {
+            biased;
+            _ = ACCOUNT_CHANGED.notified() => {},
+            _ = run_while_logged_in(), if !LocalConfig::get_option(super::ACCESS_TOKEN).is_empty() => sleep(POLL_RETRY).await,
+        }
     }
 }
 
-async fn run_while_active(active: watch::Receiver<bool>) {
+async fn run_while_logged_in() {
     let lock_path = Config::path("computer-use-worker.lock");
     let worker_lock = loop {
         match try_worker_lock(&lock_path) {
@@ -433,27 +360,19 @@ async fn run_while_active(active: watch::Receiver<bool>) {
             }
         }
     };
-    loop {
-        if let Some(binding) = Binding::current().await {
-            if let Some(key) = sign::SecretKey::from_slice(&Config::get_key_pair().0) {
-                let result = match strict_client(binding.proxy.as_ref()) {
-                    Ok(client) => {
-                        run_binding(&client, &binding, &key, active.clone(), worker_lock.clone())
-                            .await
-                    }
-                    Err(error) => Err(error),
-                };
-                if let Err(error) = result {
-                    hbb_common::throttled_log!(
-                        crate::common::API_LOG_INTERVAL,
-                        warn,
-                        "Computer Use worker stopped: {error}"
-                    );
-                } else {
-                    while Binding::current().await.as_ref() == Some(&binding) {
-                        sleep(POLL_RETRY).await;
-                    }
-                }
+    // Release the lock if another desktop process replaced our stored session.
+    while let Some(binding) = Binding::current().await {
+        if let Some(key) = sign::SecretKey::from_slice(&Config::get_key_pair().0) {
+            let result = match strict_client(binding.proxy.as_ref()) {
+                Ok(client) => run_binding(&client, &binding, &key, worker_lock.clone()).await,
+                Err(error) => Err(error),
+            };
+            if let Err(error) = result {
+                hbb_common::throttled_log!(
+                    crate::common::API_LOG_INTERVAL,
+                    warn,
+                    "Computer Use worker stopped: {error}"
+                );
             }
         }
         sleep(POLL_RETRY).await;
@@ -464,15 +383,15 @@ async fn run_binding(
     client: &reqwest::Client,
     binding: &Binding,
     key: &sign::SecretKey,
-    active: watch::Receiver<bool>,
     worker_lock: Arc<fs::File>,
 ) -> ResultType<()> {
     let worker_id = Uuid::new_v4();
     let poll_body = json!({
         "device_id": binding.id, "device_uuid": binding.uuid, "worker_id": worker_id.to_string(),
+        "public_key": crate::encode64(key.public_key().0),
     });
     let poll_json = poll_body.to_string();
-    let executor = desktop_executor(binding.deployment.clone(), active, worker_lock)?;
+    let executor = desktop_executor(worker_lock)?;
     // The API queues one request per device and pins a delivery to this worker.
     // A different ID cannot be followed by a retry of the preceding request.
     let mut completed = CompletedRequest::default();
@@ -498,6 +417,10 @@ async fn run_binding(
                     "Computer Use polling disabled for this binding: {}",
                     response.status()
                 );
+                drop(executor);
+                while Binding::current().await.as_ref() == Some(binding) {
+                    sleep(POLL_RETRY).await;
+                }
                 return Ok(());
             }
             Ok(response) if response.status().is_success() => response.json::<Delivery>().await?,
@@ -617,9 +540,8 @@ mod tests {
 
     #[tokio::test]
     async fn desktop_rejects_work_past_the_delivery_deadline() {
-        let (_active, receiver) = watch::channel(true);
         let file = fs::File::open(std::env::current_exe().unwrap()).unwrap();
-        let executor = desktop_executor(String::new(), receiver, Arc::new(file)).unwrap();
+        let executor = desktop_executor(Arc::new(file)).unwrap();
         let (result, receive) = oneshot::channel();
         executor
             .send(DesktopWork {
@@ -634,29 +556,6 @@ mod tests {
         assert_eq!(
             response["error"]["message"],
             "Computer Use request expired before dispatch."
-        );
-    }
-
-    #[tokio::test]
-    async fn desktop_rejects_work_after_main_window_closes() {
-        let (active, receiver) = watch::channel(true);
-        let file = fs::File::open(std::env::current_exe().unwrap()).unwrap();
-        let executor = desktop_executor(String::new(), receiver, Arc::new(file)).unwrap();
-        active.send_replace(false);
-        let (result, receive) = oneshot::channel();
-        executor
-            .send(DesktopWork {
-                caller_session: "caller".into(),
-                deadline: Instant::now() + Duration::from_secs(10),
-                request: json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}),
-                result,
-            })
-            .unwrap();
-        let response = receive.await.unwrap().unwrap();
-        assert_eq!(response["id"], 1);
-        assert_eq!(
-            response["error"]["message"],
-            "The main window closed before Computer Use dispatch."
         );
     }
 

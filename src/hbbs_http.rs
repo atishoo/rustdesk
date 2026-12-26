@@ -387,6 +387,8 @@ pub(crate) fn store_account_token(token: String, deployment: &str, user_id: Opti
         (ACCESS_TOKEN_ACCOUNT, account),
     ]);
     device_credential::CHANGED.notify_one();
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    computer_use::ACCOUNT_CHANGED.notify_one();
 }
 
 pub(crate) async fn account_token_matches(
