@@ -39,7 +39,7 @@ fn allowed_api(api: &str) -> bool {
     ) else {
         return false;
     };
-    url.scheme() == "https"
+    matches!(url.scheme(), "http" | "https")
         && url
             .host_str()
             .is_some_and(|host| Some(host.trim_end_matches('.')) != public.host_str())
@@ -61,7 +61,7 @@ pub(crate) fn set_enabled(enabled: bool) -> io::Result<()> {
     if !allowed_api(&api) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "Remote Computer Use requires a self-hosted HTTPS API.",
+            "Remote Computer Use requires a self-hosted HTTP or HTTPS API.",
         ));
     }
     let parent = path
@@ -392,7 +392,6 @@ fn strict_client(config: Option<&Socks5Server>) -> ResultType<reqwest::Client> {
     let mut builder = reqwest::Client::builder()
         .no_proxy()
         .use_rustls_tls()
-        .https_only(true)
         .redirect(reqwest::redirect::Policy::none());
     if let Some(config) = config {
         let proxy = Proxy::from_conf(config, None)?;
@@ -610,6 +609,9 @@ mod tests {
             host.to_uppercase()
         )));
         assert!(!allowed_api(&format!("https://{host}.:8443/path")));
+        assert!(!allowed_api(&format!("http://{host}")));
+        assert!(!allowed_api("ftp://computer-use.example.net"));
+        assert!(allowed_api("http://192.168.1.2:21114"));
         assert!(allowed_api("https://computer-use.example.net:443"));
     }
 
