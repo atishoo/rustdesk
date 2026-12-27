@@ -133,6 +133,7 @@ class CapyLinkPeerGrid extends StatelessWidget {
 
 class CapyLinkPeerRow extends StatelessWidget {
   final Peer peer;
+  final String alias;
   final PeerUiType view;
   final bool selected;
   final bool showNote;
@@ -143,6 +144,7 @@ class CapyLinkPeerRow extends StatelessWidget {
   const CapyLinkPeerRow({
     super.key,
     required this.peer,
+    required this.alias,
     required this.view,
     required this.selected,
     required this.showNote,
@@ -209,13 +211,13 @@ class CapyLinkPeerRow extends StatelessWidget {
     final theme = Theme.of(context);
     final dark = theme.brightness == Brightness.dark;
     final id = formatID(peer.id);
-    final name = peer.alias.isEmpty ? peer.hostname : peer.alias;
+    final name = alias.isEmpty ? peer.hostname : alias;
     final secondary = dark ? Colors.white60 : const Color(0xff636b7c);
     final host = [
       if (!hideUsername && peer.username.isNotEmpty) peer.username,
       if (peer.hostname.isNotEmpty) peer.hostname,
     ].join('@');
-    final details = [peer.alias, host, id, if (showNote) peer.note]
+    final details = [alias, host, id, if (showNote) peer.note]
         .where((s) => s.isNotEmpty)
         .join('\n');
     final hover = MyTheme.accent.withAlpha(dark ? 41 : 13);

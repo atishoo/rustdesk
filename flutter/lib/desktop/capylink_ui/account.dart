@@ -3,6 +3,7 @@ import 'package:flutter_hbb/common/hbbs/hbbs.dart' show RequestException;
 import 'package:flutter_hbb/common/widgets/dialog.dart';
 
 import '../../common.dart';
+import '../../models/ab_model.dart';
 import '../../models/platform_model.dart';
 import '../../models/user_model.dart';
 import 'main_window.dart';
@@ -245,6 +246,23 @@ class _CapyLinkAccountState extends State<CapyLinkAccount> {
                           item,
                         ],
                       ])),
+              ],
+            ),
+          if (!bind.isDisableAb())
+            CapyLinkSettingsSection(
+              title: translate('Address book'),
+              children: [
+                CapyLinkSecurityOption(
+                  icon: Icons.sync_rounded,
+                  label: 'Sync with recent sessions',
+                  value: shouldSyncAb(),
+                  onChanged: isOptionFixed(syncAbOption)
+                      ? null
+                      : (value) async {
+                          await gFFI.abModel.setShouldAsync(value);
+                          if (mounted) setState(() {});
+                        },
+                ),
               ],
             ),
           CapyLinkSettingsSection(

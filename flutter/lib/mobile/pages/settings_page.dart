@@ -15,6 +15,7 @@ import '../../common.dart';
 import '../../common/widgets/dialog.dart';
 import '../../common/widgets/login.dart';
 import '../../consts.dart';
+import '../../models/ab_model.dart';
 import '../../models/model.dart';
 import '../../models/platform_model.dart';
 import '../widgets/deploy_dialog.dart';
@@ -737,42 +738,56 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
       sections: [
         customClientSection,
         if (!bind.isDisableAccount())
-          SettingsSection(
-            title: Text(translate('Account')),
-            tiles: [
-              SettingsTile(
-                title: Obx(() => Text(gFFI.userModel.email.value.isEmpty
-                    ? translate('Login')
-                    : '${translate('Logout')} (${gFFI.userModel.displayLabel})')),
-                leading: Obx(() {
-                  final avatar = bind.mainResolveAvatarUrl(
-                      avatar: gFFI.userModel.avatar.value);
-                  return buildAvatarWidget(
-                        avatar: avatar,
-                        size: 28,
-                        borderRadius: null,
-                        fallback: gFFI.userModel.isLogin
-                            ? CircleAvatar(
-                                radius: 14,
-                                backgroundColor:
-                                    str2color(gFFI.userModel.email.value, 0xAF),
-                                child: Text(gFFI
-                                    .userModel.displayLabel.characters.first
-                                    .toUpperCase()),
-                              )
-                            : Icon(Icons.person),
-                      ) ??
-                      Icon(Icons.person);
-                }),
-                onPressed: (context) {
-                  if (gFFI.userModel.email.value.isEmpty) {
-                    loginDialog();
-                  } else {
-                    logOutConfirmDialog();
-                  }
-                },
-              ),
-            ],
+          CustomSettingsSection(
+            child: Obx(() {
+              final user = gFFI.userModel;
+              final avatar =
+                  bind.mainResolveAvatarUrl(avatar: user.avatar.value);
+              return SettingsSection(
+                title: Text(translate('Account')),
+                tiles: [
+                  SettingsTile(
+                    title: Text(user.isLogin
+                        ? '${translate('Logout')} (${user.displayLabel})'
+                        : translate('Login')),
+                    leading: buildAvatarWidget(
+                          avatar: avatar,
+                          size: 28,
+                          borderRadius: null,
+                          fallback: user.isLogin
+                              ? CircleAvatar(
+                                  radius: 14,
+                                  backgroundColor:
+                                      str2color(user.email.value, 0xAF),
+                                  child: Text(user.displayLabel.characters.first
+                                      .toUpperCase()),
+                                )
+                              : Icon(Icons.person),
+                        ) ??
+                        Icon(Icons.person),
+                    onPressed: (context) {
+                      if (user.isLogin) {
+                        logOutConfirmDialog();
+                      } else {
+                        loginDialog();
+                      }
+                    },
+                  ),
+                  if (user.isLogin && !disabledSettings && !bind.isDisableAb())
+                    SettingsTile.switchTile(
+                      leading: const Icon(Icons.sync_rounded),
+                      title: Text(translate('Sync with recent sessions')),
+                      initialValue: shouldSyncAb(),
+                      onToggle: isOptionFixed(syncAbOption)
+                          ? null
+                          : (value) async {
+                              await gFFI.abModel.setShouldAsync(value);
+                              if (mounted) setState(() {});
+                            },
+                    ),
+                ],
+              );
+            }),
           ),
         SettingsSection(title: Text(translate("Settings")), tiles: [
           if (!disabledSettings && !_hideNetwork && !_hideServer)

@@ -14,6 +14,7 @@ class GroupModel {
   final RxBool groupLoading = false.obs;
   final RxString groupLoadError = "".obs;
   final RxList<Peer> peers = RxList.empty(growable: true);
+  final aliasedPeersById = <String, Peer>{}.obs;
   WeakReference<FFI> parent;
   var initialized = false;
   var _cacheLoadOnceFlag = false;
@@ -256,7 +257,6 @@ class GroupModel {
       final access_token = context[1];
       if (access_token != rawToken) return;
       final cache = await bind.mainLoadGroup();
-      if (groupLoading.value) return;
       final currentContext = await bind.mainAccountRequestContext();
       if (currentContext[0] != context[0] ||
           currentContext[1] != access_token) {
@@ -268,6 +268,7 @@ class GroupModel {
           data['access_token'] != access_token) {
         return;
       }
+      if (groupLoading.value || initialized) return;
       _peersContext = context;
       peers.clear();
       if (data['peers'] is List) {
@@ -292,6 +293,10 @@ class GroupModel {
   }
 
   void _callbackPeerUpdate() {
+    aliasedPeersById.value = {
+      for (final peer in peers)
+        if (peer.alias.isNotEmpty) peer.id: peer,
+    };
     for (var listener in _peerIdUpdateListeners.values) {
       listener();
     }

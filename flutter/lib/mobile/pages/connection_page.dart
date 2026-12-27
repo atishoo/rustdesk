@@ -202,7 +202,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
                                 peer.hostname
                                     .toLowerCase()
                                     .contains(textToFind) ||
-                                peer.alias.toLowerCase().contains(textToFind))
+                                peer.displayAlias.toLowerCase().contains(textToFind))
                             .toList();
                         _allPeersLoader.queryOnlines(_autocompleteOpts);
                       }

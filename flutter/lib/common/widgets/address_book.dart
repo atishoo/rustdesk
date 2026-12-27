@@ -15,16 +15,40 @@ import 'package:flutter_hbb/desktop/widgets/popup_menu.dart';
 import 'package:flutter_hbb/models/ab_model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
-import 'package:url_launcher/url_launcher_string.dart';
 import '../../desktop/widgets/material_mod_popup_menu.dart' as mod_menu;
 import 'package:get/get.dart';
 import 'package:flex_color_picker/flex_color_picker.dart';
 
 import '../../common.dart';
 import 'dialog.dart';
-import 'login.dart';
 
 final hideAbTagsPanel = false.obs;
+
+Widget addressBookPicker(String? selected, ValueChanged<String> onSelect) {
+  final books = gFFI.abModel.books;
+  return DropdownButtonHideUnderline(
+    child: DropdownButton<String>(
+      isExpanded: true,
+      isDense: true,
+      menuMaxHeight: 320,
+      elevation: 3,
+      value: selected,
+      borderRadius: BorderRadius.circular(10),
+      icon: const Icon(Icons.expand_more_rounded, size: 20),
+      items: [
+        for (final entry in books.entries)
+          DropdownMenuItem(
+            value: entry.key,
+            child:
+                Text(entry.value, maxLines: 1, overflow: TextOverflow.ellipsis),
+          ),
+      ],
+      onChanged: (guid) {
+        if (guid != null) onSelect(guid);
+      },
+    ),
+  );
+}
 
 class AddressBook extends StatefulWidget {
   final EdgeInsets? menuPadding;
@@ -41,15 +65,13 @@ class _AddressBookState extends State<AddressBook> {
 
   @override
   Widget build(BuildContext context) => Obx(() {
-        if (!gFFI.userModel.isLogin) {
-          return peerViewCenter(
-              child: ElevatedButton(
-                  onPressed: loginDialog, child: Text(translate("Login"))));
-        } else if (gFFI.userModel.networkError.isNotEmpty) {
+        if (!gFFI.userModel.isLogin) return const SizedBox.shrink();
+        if (gFFI.userModel.networkError.isNotEmpty) {
           return peerViewCenter(child: netWorkErrorWidget());
         } else {
           return Column(
             children: [
+              if (gFFI.abModel.hasAddressBook) _buildBookHeader(),
               // NOT use Offstage to wrap LinearProgressIndicator
               if (gFFI.abModel.currentAbLoading.value &&
                   gFFI.abModel.currentAbEmpty)
@@ -59,11 +81,6 @@ class _AddressBookState extends State<AddressBook> {
                   err: gFFI.abModel.abPullError,
                   retry: null,
                   close: gFFI.abModel.clearPullErrors),
-              buildErrorBanner(context,
-                  loading: gFFI.abModel.currentAbLoading,
-                  err: gFFI.abModel.currentAbPushError,
-                  retry: null, // remove retry
-                  close: () => gFFI.abModel.currentAbPushError.value = ''),
               Expanded(
                 child: Obx(() => stateGlobal.isPortrait.isTrue
                     ? _buildAddressBookPortrait()
@@ -82,7 +99,7 @@ class _AddressBookState extends State<AddressBook> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _buildTagHeader().marginOnly(left: 4, right: 4, top: 8),
+              Text(translate('Tags')).marginOnly(left: 4, right: 4, top: 8),
               Expanded(child: _buildTags()),
             ],
           ).resizable(kOptionAbTagsPanelWidth, defaultWidth: 200),
@@ -109,7 +126,7 @@ class _AddressBookState extends State<AddressBook> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    _buildTagHeader().marginOnly(left: 8.0, right: 0),
+                    Text(translate('Tags')).marginOnly(left: 8.0, right: 0),
                     Container(
                       width: double.infinity,
                       child: _buildTags(),
@@ -123,33 +140,35 @@ class _AddressBookState extends State<AddressBook> {
     );
   }
 
-  Widget _buildTagHeader() {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Text(translate('Tags')),
+  Widget _buildBookHeader() {
+    final model = gFFI.abModel;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+      child: Row(children: [
+        Icon(Icons.folder_open_rounded, size: 20, color: MyTheme.accent),
+        const SizedBox(width: 8),
+        Flexible(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 192),
+            child: addressBookPicker(model.currentGuid, model.selectBook),
+          ),
+        ),
+        const SizedBox(width: 8),
         Listener(
-            onPointerDown: (e) {
-              final x = e.position.dx;
-              final y = e.position.dy;
-              menuPos = RelativeRect.fromLTRB(x, y, x, y);
-            },
-            onPointerUp: (_) => _showMenu(menuPos),
-            child: build_more(context, invert: true)),
-      ],
+          onPointerDown: (event) {
+            final p = event.position;
+            menuPos = RelativeRect.fromLTRB(p.dx, p.dy, p.dx, p.dy);
+          },
+          onPointerUp: (_) => _showMenu(menuPos),
+          child: build_more(context, invert: true),
+        ),
+      ]),
     );
   }
 
   Widget _buildTags() {
     return Obx(() {
-      List tags;
-      if (gFFI.abModel.sortTags.value) {
-        tags = gFFI.abModel.currentAbTags.toList();
-        tags.sort();
-      } else {
-        tags = gFFI.abModel.currentAbTags.toList();
-      }
-      tags = [kUntagged, ...tags].toList();
+      final tags = [kUntagged, ...gFFI.abModel.currentAbTags];
       final editPermission = gFFI.abModel.hasAddressBook;
       tagBuilder(String e) {
         return AddressBookTag(
@@ -191,42 +210,6 @@ class _AddressBookState extends State<AddressBook> {
   }
 
   @protected
-  MenuEntryBase<String> syncMenuItem() {
-    final isOptFixed = isOptionFixed(syncAbOption);
-    return MenuEntrySwitch<String>(
-      switchType: SwitchType.scheckbox,
-      text: translate('Sync with recent sessions'),
-      getter: () async {
-        return shouldSyncAb();
-      },
-      setter: (bool v) async {
-        gFFI.abModel.setShouldAsync(v);
-      },
-      dismissOnClicked: true,
-      enabled: (!isOptFixed).obs,
-    );
-  }
-
-  @protected
-  MenuEntryBase<String> sortMenuItem() {
-    final isOptFixed = isOptionFixed(sortAbTagsOption);
-    return MenuEntrySwitch<String>(
-      switchType: SwitchType.scheckbox,
-      text: translate('Sort tags'),
-      getter: () async {
-        return shouldSortTags();
-      },
-      setter: (bool v) async {
-        bind.mainSetLocalOption(
-            key: sortAbTagsOption, value: v ? 'Y' : defaultOptionNo);
-        gFFI.abModel.sortTags.value = v;
-      },
-      dismissOnClicked: true,
-      enabled: (!isOptFixed).obs,
-    );
-  }
-
-  @protected
   MenuEntryBase<String> filterMenuItem() {
     final isOptFixed = isOptionFixed(filterAbTagOption);
     return MenuEntrySwitch<String>(
@@ -246,32 +229,58 @@ class _AddressBookState extends State<AddressBook> {
   }
 
   void _showMenu(RelativeRect pos) {
-    final canWrite = gFFI.abModel.hasAddressBook;
-    final items = [
-      if (canWrite)
-        getEntry(
-            Icons.add_to_queue_rounded, translate('Add ID'), addIdToCurrentAb),
-      if (canWrite)
-        getEntry(Icons.new_label_outlined, translate('Add Tag'), abAddTag),
-      getEntry(Icons.deselect_rounded, translate('Unselect all tags'),
-          gFFI.abModel.unsetSelectedTags),
-      if (gFFI.abModel.legacyMode.value)
-        sortMenuItem(), // It's already sorted after pulling down
-      if (canWrite) syncMenuItem(),
-      filterMenuItem(),
-      if (!gFFI.abModel.legacyMode.value && canWrite)
-        MenuEntryDivider<String>(),
-      if (!gFFI.abModel.legacyMode.value && canWrite)
-        getEntry(Icons.open_in_new_rounded, translate('ab_web_console_tip'),
-            () async {
-          final url = await bind.mainGetApiServer();
-          if (await canLaunchUrlString(url)) {
-            launchUrlString(url);
-          }
-        }),
-    ];
+    _showAddressBookMenu(
+        context,
+        [
+          getEntry(Icons.add_to_queue_rounded, translate('Add ID'),
+              addIdToCurrentAb),
+          getEntry(Icons.create_new_folder_outlined,
+              translate('New address book'), _createBook),
+          getEntry(Icons.new_label_outlined, translate('Add Tag'), abAddTag),
+          MenuEntryDivider<String>(),
+          getEntry(
+              Icons.filter_alt_off_outlined, translate('Unselect all tags'),
+              () {
+            gFFI.abModel.unsetSelectedTags();
+            peerSearchTextController.clear();
+            peerSearchText.value = '';
+          }),
+          filterMenuItem(),
+        ],
+        pos);
+  }
 
-    _showAddressBookMenu(context, items, pos);
+  void _createBook() {
+    final controller = TextEditingController();
+    final key = GlobalKey<FormState>();
+    gFFI.dialogManager
+        .show((setState, close, context) => PeerDialog(
+              title: translate('New address book'),
+              icon: Icons.create_new_folder_outlined,
+              content: Form(
+                key: key,
+                child: TextFormField(
+                  controller: controller,
+                  autofocus: true,
+                  decoration: InputDecoration(hintText: translate('Name')),
+                  validator: (value) {
+                    final name = value?.trim() ?? '';
+                    if (name.isEmpty) return translate('Can not be empty');
+                    if (gFFI.abModel.books.containsValue(name)) {
+                      return translate('Already exists');
+                    }
+                    return null;
+                  },
+                ),
+              ),
+              onSubmit: () async {
+                if (key.currentState?.validate() != true) return;
+                await gFFI.abModel.createBook(controller.text.trim());
+                if (context.mounted) close();
+              },
+              onCancel: close,
+            ))
+        .whenComplete(controller.dispose);
   }
 
   void addIdToCurrentAb() async {
@@ -291,7 +300,8 @@ class _AddressBookState extends State<AddressBook> {
         if (errorMsg != null) setState(() => errorMsg = null);
         String id = idController.id;
         if (id.isEmpty) {
-          // pass
+          setState(() => errorMsg = translate('Invalid ID'));
+          return;
         } else {
           if (gFFI.abModel.idContainByCurrent(id)) {
             setState(() {
@@ -307,7 +317,6 @@ class _AddressBookState extends State<AddressBook> {
             });
             return;
           }
-          // final currentPeers
         }
         close();
       }

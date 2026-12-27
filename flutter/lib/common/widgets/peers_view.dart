@@ -17,6 +17,7 @@ import 'package:visibility_detector/visibility_detector.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../../common.dart';
+import '../formatter/id_formatter.dart';
 import '../../models/peer_model.dart';
 import '../../models/platform_model.dart';
 import 'peer_card.dart';
@@ -219,7 +220,11 @@ class _PeersViewState extends State<_PeersView>
             ),
           );
         } else {
-          return _buildPeersView(peers);
+          if (isWeb) return _buildPeersView(peers, '');
+          return ValueListenableBuilder<TextEditingValue>(
+            valueListenable: gFFI.serverModel.serverId,
+            builder: (_, value, __) => _buildPeersView(peers, trimID(value.text)),
+          );
         }
       }),
     );
@@ -238,7 +243,7 @@ class _PeersViewState extends State<_PeersView>
   String _cardId(String id) => widget.peers.name + id;
   String _peerId(String cardId) => cardId.replaceAll(widget.peers.name, '');
 
-  Widget _buildPeersView(Peers peers) {
+  Widget _buildPeersView(Peers peers, String localId) {
     final updateEvent = peers.event;
     final body = ObxValue<RxList>((filters) {
       return FutureBuilder<List<Peer>>(
@@ -246,12 +251,23 @@ class _PeersViewState extends State<_PeersView>
           if (snapshot.hasData) {
             var peers = snapshot.data!;
             if (peers.length > 1000) peers = peers.sublist(0, 1000);
-            gFFI.peerTabModel.setCurrentTabCachedPeers(peers);
+            gFFI.peerTabModel.setCurrentTabCachedPeers(
+                peers.where((p) => !isLocalPeer(p.id, localId)).toList());
             buildOnePeer(Peer peer, bool isPortrait) {
+              final card = widget.peerCardBuilder(peer);
               final visibilityChild = VisibilityDetector(
                 key: ValueKey(_cardId(peer.id)),
                 onVisibilityChanged: onVisibilityChanged,
-                child: widget.peerCardBuilder(peer),
+                child: isLocalPeer(peer.id, localId)
+                    ? Tooltip(
+                        message: translate('Cannot operate this device'),
+                        child: ExcludeFocus(
+                          child: AbsorbPointer(
+                            child: Opacity(opacity: 0.5, child: card),
+                          ),
+                        ),
+                      )
+                    : card,
               );
               // `Provider.of<PeerTabModel>(context)` will causes infinete loop.
               // Because `gFFI.peerTabModel.setCurrentTabCachedPeers(peers)` will trigger `notifyListeners()`.
@@ -397,7 +413,7 @@ class _PeersViewState extends State<_PeersView>
     if (widget.peers.loadEvent != LoadEvent.recent) {
       switch (sortedBy) {
         case PeerSortType.remoteId:
-          peers.sort((p1, p2) => p1.getId().compareTo(p2.getId()));
+          peers.sort((p1, p2) => p1.displayName.compareTo(p2.displayName));
           break;
         case PeerSortType.remoteHost:
           peers.sort((p1, p2) =>

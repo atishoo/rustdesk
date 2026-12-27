@@ -1016,6 +1016,22 @@ impl Client {
             }
         };
 
+        if !peer.is_empty() && peer == Config::get_id() {
+            // Device IDs are scoped to their ID server.
+            if other_server.is_empty() && pinned_rendezvous.is_none() {
+                bail!("Invalid ID");
+            }
+            let (current, _, _) = crate::get_rendezvous_server(1_000).await;
+            let target = if pinned_rendezvous.is_some() {
+                rendezvous_server.clone()
+            } else {
+                rendezvous_transport_endpoint(&rendezvous_server)
+            };
+            if same_rendezvous_endpoint(&target, &rendezvous_transport_endpoint(&current)) {
+                bail!("Invalid ID");
+            }
+        }
+
         // Same relay gate as the v6 socket below: under any forced relay the v6 punch cannot
         // be used, so probing v6 reachability is wasted work on every such connection.
         if crate::get_ipv6_punch_enabled() && !interface.is_force_relay() {

@@ -21,13 +21,6 @@ class Peer {
   String note;
   bool? sameServer;
 
-  String getId() {
-    if (alias != '') {
-      return alias;
-    }
-    return id;
-  }
-
   Peer.fromJson(Map<String, dynamic> json)
       : id = json['id'] ?? '',
         hash = json['hash'] ?? '',
@@ -41,7 +34,7 @@ class Peer {
         rdpPort = json['rdpPort'] ?? '',
         rdpUsername = json['rdpUsername'] ?? '',
         note = json['note'] is String ? json['note'] : '',
-        sameServer = json['same_server'];
+        sameServer = json['sameServer'];
 
   Map<String, dynamic> toJson() {
     return <String, dynamic>{
@@ -56,7 +49,7 @@ class Peer {
       "rdpPort": rdpPort,
       "rdpUsername": rdpUsername,
       'note': note,
-      'same_server': sameServer,
+      'sameServer': sameServer,
     };
   }
 

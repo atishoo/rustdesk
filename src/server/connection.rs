@@ -3096,6 +3096,16 @@ impl Connection<'_> {
         }
         // After handling CloseReason messages, proceed to process other message types
         if let Some(message::Union::LoginRequest(lr)) = msg.union {
+            // Direct IP and hostname connections bypass the target ID check.
+            if crate::common::is_direct_ip_access(&lr.username)
+                && (lr.my_id.is_empty() || lr.my_id == Config::get_id())
+                && self.ip.parse::<IpAddr>().is_ok_and(|ip| {
+                    ip.is_loopback() || ip == hbb_common::try_into_v4(self.stream.local_addr()).ip()
+                })
+            {
+                self.send_login_error_before_close("Invalid ID").await;
+                return false;
+            }
             if !self.check_login_scope(&lr).await {
                 return false;
             }

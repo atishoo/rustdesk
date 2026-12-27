@@ -2678,9 +2678,31 @@ void showWindowsSessionsDialog(
 }
 
 Future<void> addPeersToAb(List<Peer> peers) async {
-  if (!gFFI.abModel.hasAddressBook) return;
+  final model = gFFI.abModel;
+  if (!model.hasAddressBook) return;
   final mapList = peers.map((peer) => peer.toJson()).toList();
-  final errMsg = await gFFI.abModel.addPeersTo(mapList);
+  if (model.books.length > 1) {
+    final source = model.current;
+    var guid = model.currentGuid;
+    // Keep the dialog and its dropdown on the same Navigator.
+    final selected = await showDialog<String>(
+      context: globalKey.currentContext!,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setState) => PeerDialog(
+          title: translate('Add to address book'),
+          content: addressBookPicker(guid, (id) => setState(() => guid = id)),
+          onSubmit: () => Navigator.pop(context, guid),
+          onCancel: () => Navigator.pop(context),
+        ),
+      ),
+    );
+    if (selected == null ||
+        source != model.current ||
+        !model.books.containsKey(selected)) return;
+    await model.selectBook(selected);
+    if (model.currentGuid != selected) return;
+  }
+  final errMsg = await model.addPeersTo(mapList);
   if (errMsg == null) {
     showToast(translate('Successful'));
   } else {

@@ -41,7 +41,7 @@ class PeerTabModel with ChangeNotifier {
     true,
     true,
     !isWeb && bind.mainGetLocalOption(key: "disable-discovery-panel") != "Y",
-    !(bind.isDisableAb() || bind.isDisableAccount()),
+    false, // Address book requires a signed-in account.
     !(bind.isDisableGroupPanel() || bind.isDisableAccount()),
   ]);
   final List<bool> _isVisible = List.filled(maxTabCount, true, growable: false);
@@ -115,6 +115,22 @@ class PeerTabModel with ChangeNotifier {
       _currentTab = 0;
     }
     _trySetCurrentTabToFirstVisibleEnabled();
+  }
+
+  void updateAddressBookVisibility(bool signedIn) {
+    final index = PeerTabIndex.ab.index;
+    final enabled = signedIn && !bind.isDisableAb() && !bind.isDisableAccount();
+    if (isEnabled[index] == enabled) return;
+    isEnabled[index] = enabled;
+    if (!enabled && _currentTab == index) {
+      _selectedPeers.clear();
+      _currentTabCachedPeers = [];
+      _multiSelectionMode = false;
+      _lastId = '';
+      _currentTab = 0;
+    }
+    _trySetCurrentTabToFirstVisibleEnabled();
+    notifyListeners();
   }
 
   setCurrentTab(int index) {

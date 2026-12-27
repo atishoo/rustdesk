@@ -143,16 +143,17 @@ class _PeerCardState extends State<_PeerCard>
 
   (String, String) _peerLabels(Peer peer) {
     final id = formatID(peer.id);
+    final alias = peer.displayAlias;
     final name = hideUsernameOnCard == true
         ? peer.hostname
         : '${peer.username}${peer.username.isNotEmpty && peer.hostname.isNotEmpty ? '@' : ''}${peer.hostname}';
     if (widget.tab == PeerTabIndex.group) {
-      if (peer.alias.isNotEmpty) {
-        return (peer.alias, name.isEmpty ? id : '$id · $name');
+      if (alias.isNotEmpty) {
+        return (alias, name.isEmpty ? id : '$id · $name');
       }
       if (peer.hostname.isNotEmpty) return (peer.hostname, id);
     }
-    return (peer.alias.isEmpty ? id : peer.alias, name);
+    return (alias.isEmpty ? id : alias, name);
   }
 
   makeChild(bool isPortrait, Peer peer) {
@@ -277,6 +278,7 @@ class _PeerCardState extends State<_PeerCard>
             if (isDesktop)
               CapyLinkPeerRow(
                 peer: peer,
+                alias: peer.displayAlias,
                 view: peerCardUiType.value,
                 selected: gFFI.peerTabModel.isPeerSelected(peer.id),
                 showNote: _showNote(peer),
@@ -602,8 +604,9 @@ abstract class BasePeerCard extends StatelessWidget {
     // Keep the regular actions and their approval variants in sync.
     List<MenuEntryBase<String>> actions({required bool approval}) {
       MenuEntryButton<String> action(ConnType type, {bool admin = false}) {
-        final showId =
-            type == ConnType.defaultConn && !approval && peer.alias.isNotEmpty;
+        final showId = type == ConnType.defaultConn &&
+            !approval &&
+            peer.displayAlias.isNotEmpty;
         return MenuEntryButton<String>(
           childBuilder: (style) => connectionMenuLabel(type,
               admin: admin, id: showId ? peer.id : null, style: style),
@@ -784,18 +787,19 @@ abstract class BasePeerCard extends StatelessWidget {
       childBuilder: (style) =>
           capyMenuLabel(Icons.edit_outlined, translate('Rename'), style: style),
       proc: () async {
-        final oldName =
-            tab == PeerTabIndex.group ? peer.alias : await _getAlias(id);
+        final accountPeer = tab == PeerTabIndex.group
+            ? peer
+            : gFFI.groupModel.aliasedPeersById[id];
+        final oldName = accountPeer?.alias ?? await _getAlias(id);
         renameDialog(
             oldName: oldName,
             onSubmit: (String newName) async {
               if (newName != oldName) {
-                if (tab == PeerTabIndex.group) {
-                  await gFFI.groupModel.changeAlias(peer, newName);
+                if (accountPeer != null) {
+                  await gFFI.groupModel.changeAlias(accountPeer, newName);
                   showToast(translate('Successful'));
                 } else if (tab == PeerTabIndex.ab) {
                   await gFFI.abModel.changeAlias(id: id, alias: newName);
-                  await bind.mainSetPeerAlias(id: id, alias: newName);
                 } else {
                   await bind.mainSetPeerAlias(id: id, alias: newName);
                   showToast(translate('Successful'));
@@ -861,7 +865,7 @@ abstract class BasePeerCard extends StatelessWidget {
         }
 
         deleteConfirmDialog(onSubmit,
-            '${translate('Delete')} "${peer.alias.isEmpty ? formatID(peer.id) : peer.alias}"?');
+            '${translate('Delete')} "${peer.displayAlias.isEmpty ? formatID(peer.id) : peer.displayAlias}"?');
       },
       padding: menuPadding,
       dismissOnClicked: true,
@@ -1141,7 +1145,7 @@ class AddressBookPeerCard extends BasePeerCard {
       if (isMobile || isDesktop || isWebDesktop) {
         menuItems.add(_renameAction(peer.id));
       }
-      if (peer.hash.isNotEmpty) {
+      if (gFFI.abModel.isPersonal && peer.hash.isNotEmpty) {
         menuItems.add(_unrememberPasswordAction(peer.id));
       }
       if (gFFI.abModel.currentAbTags.isNotEmpty) {

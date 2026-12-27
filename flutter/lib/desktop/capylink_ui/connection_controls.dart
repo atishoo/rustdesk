@@ -78,11 +78,22 @@ class ConnectionControls extends StatelessWidget {
                       fontSize: compact ? 20 : 27,
                       fontWeight: FontWeight.w700)),
             ),
-            const SizedBox(width: 6),
             Tooltip(
-              message: translate('id_input_tip'),
-              child: Icon(Icons.help_outline,
-                  size: 16, color: Theme.of(context).hintColor),
+              message: translate(isWeb ? 'web_id_input_tip' : 'id_input_tip'),
+              waitDuration: const Duration(milliseconds: 300),
+              child: Builder(
+                builder: (context) => InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: () => context
+                      .findAncestorStateOfType<TooltipState>()
+                      ?.ensureTooltipVisible(),
+                  child: Padding(
+                    padding: const EdgeInsets.all(6),
+                    child: Icon(Icons.help_outline,
+                        size: 16, color: Theme.of(context).hintColor),
+                  ),
+                ),
+              ),
             ),
             const SizedBox(width: capyScrollGutter),
           ]),
@@ -178,9 +189,9 @@ class ConnectionSuggestions extends StatelessWidget {
           peer.username,
         if (peer.hostname.isNotEmpty) peer.hostname,
       ].join('@');
-      final title = peer.alias.isNotEmpty ? peer.alias : id;
+      final title = peer.displayAlias.isNotEmpty ? peer.displayAlias : id;
       final subtitle = [
-        if (peer.alias.isNotEmpty) id,
+        if (peer.displayAlias.isNotEmpty) id,
         if (host.isNotEmpty) host
       ].join('  ·  ');
       final tags = peer.tags

@@ -49,7 +49,10 @@ class UserModel {
   Future<void> _pendingServerConfig = Future.value();
 
   UserModel(this.parent) {
-    email.listen((p0) {
+    email.listen((value) {
+      if (value.isEmpty) {
+        parent.target?.peerTabModel.updateAddressBookVisibility(false);
+      }
       // When email becomes empty, show login button
       // When email becomes non-empty:
       //  For _updateLocalUserInfo, network error will be set later
@@ -125,7 +128,7 @@ class UserModel {
         await _writeAccountState(isCurrent, () async {
           final currentContext = await bind.mainAccountRequestContext();
           if (currentContext[0] == url && currentContext[1] == token) {
-            await reset(resetOther: status == 401);
+            await reset(resetOther: true);
           }
         });
         return;
@@ -213,6 +216,7 @@ class UserModel {
 
   Future<void> _parseAndUpdateUser(UserPayload user) async {
     email.value = user.email;
+    parent.target?.peerTabModel.updateAddressBookVisibility(isLogin);
     nickname.value = user.nickname;
     avatar.value = user.avatar;
     isAdmin.value = user.isAdmin;

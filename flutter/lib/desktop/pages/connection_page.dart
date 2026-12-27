@@ -166,7 +166,7 @@ class _ConnectionPageState extends State<ConnectionPage>
               peer.id.toLowerCase().contains(query) ||
               peer.username.toLowerCase().contains(query) ||
               peer.hostname.toLowerCase().contains(query) ||
-              peer.alias.toLowerCase().contains(query))
+              peer.displayAlias.toLowerCase().contains(query))
           .toList();
       _allPeersLoader.queryOnlines(_autocompleteOpts);
     }

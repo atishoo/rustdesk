@@ -1762,6 +1762,15 @@ bool mainGetPeerBoolOptionSync(String id, String key) {
 // Use `sessionGetToggleOption()` and `sessionToggleOption()` instead.
 // Because all session options use `Y` and `<Empty>` as values.
 
+extension PeerDisplay on Peer {
+  String get displayAlias => gFFI.groupModel.aliasedPeersById[id]?.alias ?? alias;
+
+  String get displayName {
+    final name = displayAlias;
+    return name.isEmpty ? id : name;
+  }
+}
+
 Future<bool> matchPeer(
     String searchText, Peer peer, PeerTabIndex peerTabIndex) async {
   if (searchText.isEmpty) {
@@ -1774,7 +1783,7 @@ Future<bool> matchPeer(
       peer.username.toLowerCase().contains(searchText)) {
     return true;
   }
-  if (peer.alias.toLowerCase().contains(searchText)) {
+  if (peer.displayAlias.toLowerCase().contains(searchText)) {
     return true;
   }
   if (peerTabShowNote(peerTabIndex) &&
@@ -2802,6 +2811,17 @@ connectMainDesktop(String id,
   }
 }
 
+bool isLocalPeer(String target, String localId) {
+  if (localId.isEmpty) return false;
+  final separator = target.indexOf('@');
+  final id = separator < 0 ? target : target.substring(0, separator);
+  if (id != localId && id != '$localId/r' && id != '$localId\\r') return false;
+  if (separator < 0) return true;
+  final server = target.substring(separator + 1).split('?').first;
+  return server.isEmpty ||
+      server == bind.mainGetOptionSync(key: 'custom-rendezvous-server');
+}
+
 /// Connect to a peer with [id].
 /// If [isFileTransfer], starts a session only for file transfer.
 /// If [isViewCamera], starts a session only for view camera.
@@ -2844,6 +2864,7 @@ connect(BuildContext context, String id,
     id = await bind.mainHandleRelayId(id: id);
     forceRelay = id != oldId || forceRelay;
   }
+  if (!isWeb && isLocalPeer(id, await bind.mainGetMyId())) return;
   assert(!(isFileTransfer && isTcpTunneling && isRDP),
       "more than one connect type");
 
