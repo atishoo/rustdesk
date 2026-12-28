@@ -36,11 +36,14 @@ public enum KeyPressParser {
         if let namedKey = keyCodeMap[keyToken] {
             keyCode = namedKey
         } else if keyToken.utf16.count == 1, let character = keyToken.utf16.first,
-                  (48...57).contains(character) || (97...122).contains(character) {
+                  (33...126).contains(character) {
             guard let mapped = characterKey(character, modifiers: modifiers) else {
                 throw ComputerUseFailure.unavailable("The current keyboard layout cannot send '\(keyToken)' with these modifiers.")
             }
-            keyCode = mapped
+            keyCode = mapped.key
+            if mapped.shift && !modifiers.contains(where: { $0.flag == .maskShift }) {
+                modifiers.append(try parseModifier("shift"))
+            }
         } else {
             throw ComputerUseFailure.invalidArguments("unsupported key '\(specification)'")
         }
@@ -52,7 +55,7 @@ public enum KeyPressParser {
         )
     }
 
-    private static func characterKey(_ character: UniChar, modifiers: [ParsedKeyPress.Modifier]) -> CGKeyCode? {
+    private static func characterKey(_ character: UniChar, modifiers: [ParsedKeyPress.Modifier]) -> (key: CGKeyCode, shift: Bool)? {
         if !Thread.isMainThread {
             return DispatchQueue.main.sync { characterKey(character, modifiers: modifiers) }
         }
@@ -63,11 +66,11 @@ public enum KeyPressParser {
         let layout = UnsafeRawPointer(bytes).assumingMemoryBound(to: UCKeyboardLayout.self)
         let keyboard = UInt32(LMGetKbdType())
         let command = modifiers.contains { $0.flag == .maskCommand } ? UInt32(cmdKey >> 8) : 0
-        let shift = modifiers.contains { $0.flag == .maskShift } ? UInt32(shiftKey >> 8) : 0
+        let shift = UInt32(shiftKey >> 8)
 
         return withExtendedLifetime(data) {
-            // Check the main typing block. Keypad keys have separate names.
-            for flags in shift == 0 ? [command] : [command, command | shift] {
+            // Some layouts report "=" for both Command and Command-Shift on the "+" key.
+            for flags in command == 0 ? [0, shift] : [command, command | shift, shift] {
                 for key in CGKeyCode(0)...CGKeyCode(kVK_ANSI_Grave) {
                     var deadKey: UInt32 = 0
                     var length = 0
@@ -75,7 +78,7 @@ public enum KeyPressParser {
                     let result = UCKeyTranslate(layout, key, UInt16(kUCKeyActionDown), flags, keyboard,
                                                 0, &deadKey, characters.count, &length, &characters)
                     if result == noErr, deadKey == 0, length == 1, characters[0] == character {
-                        return key
+                        return (key, flags & shift != 0)
                     }
                 }
             }
@@ -99,10 +102,15 @@ public enum KeyPressParser {
     }
 
     private static func normalize(_ value: String) -> String {
-        value
+        let token = value
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .lowercased()
             .replacingOccurrences(of: " ", with: "")
+        switch token {
+        case "plus": return "+"
+        case "minus": return "-"
+        default: return token
+        }
     }
 
     private static let keyCodeMap: [String: CGKeyCode] = [

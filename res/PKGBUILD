@@ -10,7 +10,13 @@ groups=()
 depends=('gtk3' 'xdotool' 'libxcb' 'libxfixes' 'alsa-lib' 'libva' 'libappindicator-gtk3' 'gst-plugins-base' 'gst-plugin-pipewire')
 makedepends=()
 checkdepends=()
-optdepends=('libdrm: DRM screen capture' 'libglvnd: DRM screen capture')
+optdepends=('libdrm: DRM screen capture'
+            'libglvnd: DRM screen capture'
+            'python-gobject: Computer Use desktop automation'
+            'python-cairo: Computer Use cursor on X11'
+            'libxres: Computer Use window identification on X11'
+            'gst-plugins-good: Computer Use screenshots on Wayland'
+            'xdg-desktop-portal: Computer Use desktop sharing on Wayland')
 provides=()
 conflicts=()
 replaces=()

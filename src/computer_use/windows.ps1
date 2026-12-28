@@ -22,6 +22,7 @@ Add-Type -AssemblyName System.Drawing
 
 Add-Type -TypeDefinition @"
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -131,6 +132,21 @@ public static class OCUWin32 {
     [DllImport("user32.dll")]
     public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
 
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetKeyboardLayout(uint thread);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern short VkKeyScanExW(char symbol, IntPtr layout);
+
+    public static int ShortcutKey(IntPtr window, char symbol) {
+        uint owner;
+        uint thread = GetWindowThreadProcessId(window, out owner);
+        if (thread == 0) return -1;
+        IntPtr layout = GetKeyboardLayout(thread);
+        if (layout == IntPtr.Zero) return -1;
+        return VkKeyScanExW(symbol, layout);
+    }
+
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetClassName(IntPtr hwnd, System.Text.StringBuilder name, int count);
 
@@ -205,6 +221,153 @@ public static class OCUWin32 {
 
     [DllImport("user32.dll")]
     public static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetShellWindow();
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct Display {
+        public int Size;
+        public RECT Bounds, Work;
+        public uint Primary;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+        public string Device;
+    }
+    private delegate bool MonitorProc(IntPtr monitor, IntPtr dc, IntPtr clip, IntPtr data);
+    [DllImport("user32.dll")]
+    private static extern bool EnumDisplayMonitors(IntPtr dc, IntPtr clip, MonitorProc callback, IntPtr data);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool GetMonitorInfo(IntPtr monitor, ref Display info);
+    public static List<Display> Displays() {
+        var displays = new List<Display>();
+        if (!EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, delegate(IntPtr monitor, IntPtr dc, IntPtr clip, IntPtr data) {
+            var info = new Display { Size = Marshal.SizeOf(typeof(Display)) };
+            if (!GetMonitorInfo(monitor, ref info)) return false;
+            displays.Add(info);
+            return true;
+        }, IntPtr.Zero)) throw new InvalidOperationException("Cannot enumerate displays.");
+        displays.Sort((a, b) => String.CompareOrdinal(a.Device, b.Device));
+        return displays;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT { public int X, Y; }
+    [DllImport("user32.dll")]
+    private static extern IntPtr WindowFromPoint(POINT point);
+    [DllImport("user32.dll")]
+    private static extern bool GetClipCursor(out RECT bounds);
+    [DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int key);
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MOUSEINPUT {
+        public int X, Y, Data;
+        public uint Flags, Time;
+        public UIntPtr Extra;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct KEYBDINPUT {
+        public ushort Key, Scan;
+        public uint Flags, Time;
+        public UIntPtr Extra;
+    }
+    [StructLayout(LayoutKind.Explicit)]
+    private struct InputData {
+        [FieldOffset(0)] public MOUSEINPUT Mouse;
+        [FieldOffset(0)] public KEYBDINPUT Key;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct INPUT { public uint Type; public InputData Data; }
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern uint SendInput(uint count, INPUT[] events, int size);
+
+    // Queue down/up together so even a script timeout cannot interrupt a drag or chord.
+    public class DesktopInput {
+        private readonly List<INPUT> events = new List<INPUT>();
+        private readonly int x0 = GetSystemMetrics(76), y0 = GetSystemMetrics(77);
+        private readonly int width = GetSystemMetrics(78), height = GetSystemMetrics(79);
+
+        private void Mouse(uint flags, int x = 0, int y = 0, int data = 0) {
+            var e = new INPUT();
+            e.Data.Mouse = new MOUSEINPUT { X = x, Y = y, Flags = flags, Data = data };
+            events.Add(e);
+        }
+        private void Move(int x, int y) {
+            // Absolute virtual desktop coordinates specify the centre of the physical pixel.
+            Mouse(0xC001 | 0x2000 /* MOVE_NOCOALESCE */,
+                  (int)(((long)(x - x0) * 65536 + 32768) / width),
+                  (int)(((long)(y - y0) * 65536 + 32768) / height));
+        }
+        public uint PointOwner(int x, int y) {
+            RECT clip;
+            uint owner;
+            if (width <= 0 || height <= 0 || width > 65536 || height > 65536 ||
+                !GetClipCursor(out clip) || x < clip.Left || x >= clip.Right || y < clip.Top || y >= clip.Bottom ||
+                GetWindowThreadProcessId(WindowFromPoint(new POINT { X = x, Y = y }), out owner) == 0)
+                throw new InvalidOperationException("background_unavailable: the desktop point is inaccessible.");
+            return owner;
+        }
+        public void Pointer(string tool, int x, int y, int endX, int endY, string button, int count, string direction, double pages) {
+            Move(x, y);
+            if (tool == "move") return;
+            if (tool == "drag") {
+                Mouse(2);
+                for (int i = 1; i <= 24; ++i) Move(x + (endX - x) * i / 24, y + (endY - y) * i / 24);
+                Mouse(4);
+            } else if (tool == "click") {
+                uint down = button == "left" ? 2u : button == "right" ? 8u : button == "middle" ? 32u : 0u;
+                if (down == 0 || count < 1 || count > 3) throw new ArgumentException("Invalid button or count.");
+                for (int i = 0; i < count; i++) { Mouse(down); Mouse(down * 2); }
+            } else if (tool == "scroll") {
+                bool horizontal = direction == "left" || direction == "right";
+                if (!(pages >= 0.1 && pages <= 10) || (!horizontal && direction != "up" && direction != "down"))
+                    throw new ArgumentException("Invalid scroll direction or pages.");
+                int delta = (direction == "up" || direction == "right") ? 120 : -120;
+                for (int i = 0; i < (int)Math.Round(pages * 10); ++i) Mouse(horizontal ? 0x1000u : 0x800u, data: delta);
+            } else throw new ArgumentException("Unsupported desktop action.");
+        }
+        private void Key(ushort key, ushort scan, uint flags) {
+            var e = new INPUT { Type = 1 };
+            e.Data.Key = new KEYBDINPUT { Key = key, Scan = scan, Flags = flags };
+            events.Add(e);
+        }
+        public void Text(string text) {
+            foreach (char c in text) { Key(0, c, 4); Key(0, c, 6); } // KEYEVENTF_UNICODE takes UTF-16 units.
+        }
+        public void Chord(ushort[] keys) {
+            for (int i = 0; i < keys.Length * 2; ++i) {
+                bool up = i >= keys.Length;
+                ushort k = keys[up ? keys.Length * 2 - i - 1 : i];
+                bool extended = (k >= 0x21 && k <= 0x28) || (k >= 0x2C && k <= 0x2E) || k == 0x5B;
+                Key(k, 0, (extended ? 1u : 0u) | (up ? 2u : 0u));
+            }
+        }
+        public void Submit() {
+            foreach (int k in new int[] { 1, 2, 4, 16, 17, 18, 91, 92 }) {
+                if (GetAsyncKeyState(k) < 0) throw new InvalidOperationException("background_unavailable: a button or modifier is already held.");
+            }
+            int size = Marshal.SizeOf(typeof(INPUT));
+            uint sent = SendInput((uint)events.Count, events.ToArray(), size);
+            if (sent == 0) throw new InvalidOperationException("background_unavailable: Windows refused input.");
+            if (sent == events.Count) return;
+
+            // Release just the unmatched presses in the inserted prefix. Never replay an action.
+            var releases = new Stack<INPUT>();
+            for (int i = 0; i < sent; ++i) {
+                INPUT e = events[i];
+                if (e.Type == 1) {
+                    if ((e.Data.Key.Flags & 2) == 0) { e.Data.Key.Flags |= 2; releases.Push(e); }
+                    else releases.Pop();
+                } else if ((e.Data.Mouse.Flags & 0x2A) != 0) {
+                    e.Data.Mouse.Flags *= 2;
+                    releases.Push(e);
+                } else if ((e.Data.Mouse.Flags & 0x54) != 0) releases.Pop();
+            }
+            bool released = true;
+            foreach (INPUT e in releases) released &= SendInput(1, new INPUT[] { e }, size) == 1;
+            throw new InvalidOperationException(released ? "action_unverified: Windows accepted only part of the input."
+                                                        : "action_unverified: Windows could not release every button or key.");
+        }
+    }
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern IntPtr OpenProcess(uint access, bool inherit, uint processId);
@@ -455,7 +618,7 @@ function Assert-InputAllowed($process) {
     }
 }
 
-function Resolve-App([string]$query) {
+function Resolve-App([string]$query, [switch]$AllowInstalled) {
     $normalized = $query.Trim()
     if ([string]::IsNullOrWhiteSpace($normalized)) { throw "app query must not be empty" }
     $processQuery = $normalized
@@ -477,21 +640,49 @@ function Resolve-App([string]$query) {
         if ($null -eq $match) { throw "appNotFound(`"$query`")" }
     } else {
         $match = $windows | Where-Object { $_.ProcessName -ieq $processQuery } | Select-Object -First 1
-        if ($null -eq $match) {
-            foreach ($test in @(
-                { $_.MainWindowTitle -ieq $normalized },
-                { ([string]$_.MainWindowTitle).IndexOf($normalized, [StringComparison]::OrdinalIgnoreCase) -ge 0 })) {
-                $titleMatches = @($windows | Where-Object $test | Select-Object -First 2)
-                if ($titleMatches.Count -gt 1) {
-                    throw "The title matches multiple windows. Choose a window:<handle> from list_apps."
-                }
-                if ($titleMatches.Count -eq 1) { return $titleMatches[0] }
-            }
-        }
     }
     if ($null -ne $match) { return (Resolve-ModalWindow $match) }
 
+    $titleMatches = @($windows | Where-Object { $_.MainWindowTitle -ieq $normalized } | Select-Object -First 2)
+    if ($titleMatches.Count -eq 0) {
+        # A browser tab mentioning an app must not hide an exact Start menu match.
+        if ($AllowInstalled -and $normalized -notmatch '[\\/:*?"<>|\x00-\x1F]' -and $normalized -notmatch '\.exe$') {
+            try { $catalog = Get-StartApps } catch { $catalog = @() }
+            $apps = @($catalog | Where-Object {
+                [string]::Equals($_.Name, $normalized, [StringComparison]::OrdinalIgnoreCase)
+            })
+            if ($apps.Count -gt 1) { throw "Multiple installed apps have this name." }
+            if ($apps.Count -eq 1 -and $apps[0].AppID -match '^[^"\x00-\x1F/:]+(?<!\\)$') {
+                return $apps[0]
+            }
+        }
+        $titleMatches = @($windows | Where-Object {
+            ([string]$_.MainWindowTitle).IndexOf($normalized, [StringComparison]::OrdinalIgnoreCase) -ge 0
+        } | Select-Object -First 2)
+    }
+    if ($titleMatches.Count -gt 1) {
+        throw "The title matches multiple windows. Choose a window:<handle> from list_apps."
+    }
+    if ($titleMatches.Count -eq 1) { return $titleMatches[0] }
     throw "appNotFound(`"$query`")"
+}
+
+function Open-InstalledApp($operation) {
+    $app = Resolve-App $operation.app -AllowInstalled
+    if (-not $app.AppID -or -not [string]::Equals($app.AppID, $operation.launchID, [StringComparison]::Ordinal)) {
+        throw "background_unavailable: the app changed. Run get_app_state again."
+    }
+    # Delegate to the logged-in Explorer shell. A directly started child dies with the script's job.
+    if ([OCUWin32]::GetShellWindow() -eq [IntPtr]::Zero) { throw "background_unavailable: no desktop shell." }
+    $start = New-Object Diagnostics.ProcessStartInfo
+    $start.FileName = [IO.Path]::Combine([Environment]::GetFolderPath('Windows'), 'explorer.exe')
+    $start.UseShellExecute = $false
+    $start.Arguments = '"shell:AppsFolder\' + $app.AppID + '"'
+    $broker = [Diagnostics.Process]::Start($start)
+    try {
+        if (-not $broker.WaitForExit(5000)) { throw "action_unverified: Explorer did not finish app activation." }
+    } finally { $broker.Dispose() }
+    return @{ ok = $true; text = "Activation requested from Explorer. Verify the new window with list_apps." }
 }
 
 # Follow disabled owners through nested modal dialogs, bounded even if providers race or cycle.
@@ -897,7 +1088,7 @@ function Render-Tree($element, $windowBounds, $TextLimit = $script:DefaultTextLi
     }
 }
 
-function Capture-WindowPngBase64($bounds, [IntPtr]$hwnd) {
+function Capture-PngBase64($bounds, [IntPtr]$hwnd, [switch]$Desktop) {
     if (-not (Test-CapturableFrame $bounds)) {
         return $null
     }
@@ -909,18 +1100,23 @@ function Capture-WindowPngBase64($bounds, [IntPtr]$hwnd) {
         $width = [int][math]::Round($bounds.width)
         $height = [int][math]::Round($bounds.height)
         if ([long]$width * $height -gt 32MB) { return $null }
-        $bitmap = New-Object System.Drawing.Bitmap $width, $height
+        # GDI desktop pixels have no defined alpha channel.
+        $bitmap = if ($Desktop) {
+            [System.Drawing.Bitmap]::new($width, $height, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
+        } else { New-Object System.Drawing.Bitmap $width, $height }
         $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-        $graphics.Clear([System.Drawing.Color]::Magenta)
-        Assert-CurrentWindowBounds $hwnd $bounds
-        # PW_RENDERFULLCONTENT captures the requested HWND even when occluded.
-        # Never substitute desktop pixels on failure: they may belong to another app.
-        # The bridge bounds the time spent waiting on an unresponsive renderer.
-        $hdc = $graphics.GetHdc()
-        try {
-            if (-not [OCUWin32]::PrintWindowWithContent($hwnd, $hdc, $width, $height)) { return $null }
-        } finally { $graphics.ReleaseHdc($hdc) }
-        Assert-CurrentWindowBounds $hwnd $bounds
+        if ($Desktop) {
+            $graphics.CopyFromScreen([int]$bounds.x, [int]$bounds.y, 0, 0, $bitmap.Size)
+        } else {
+            $graphics.Clear([System.Drawing.Color]::Magenta)
+            Assert-CurrentWindowBounds $hwnd $bounds
+            # Never substitute desktop pixels on failure: they may belong to another app.
+            $hdc = $graphics.GetHdc()
+            try {
+                if (-not [OCUWin32]::PrintWindowWithContent($hwnd, $hdc, $width, $height)) { return $null }
+            } finally { $graphics.ReleaseHdc($hdc) }
+            Assert-CurrentWindowBounds $hwnd $bounds
+        }
         $image = $bitmap
         $scale = 1400.0 / [math]::Max($width, $height)
         if ($scale -lt 1) {
@@ -943,6 +1139,136 @@ function Capture-WindowPngBase64($bounds, [IntPtr]$hwnd) {
     }
 }
 
+function Get-DesktopContext($displayID, [switch]$Keyboard) {
+    $hwnd = [OCUWin32]::GetForegroundWindow()
+    [uint32]$owner = 0
+    if ($hwnd -eq [IntPtr]::Zero -or [OCUWin32]::GetWindowThreadProcessId($hwnd, [ref]$owner) -eq 0) {
+        throw "background_unavailable: no active desktop."
+    }
+    $process = Get-Process -Id $owner
+    Assert-InputAllowed $process
+    # A disappearing UIA provider must not prevent a desktop capture or a pointer action.
+    $control = ''
+    try {
+        $focus = [Windows.Automation.AutomationElement]::FocusedElement
+        if ($null -ne $focus) { $control = $focus.GetRuntimeId() -join ',' }
+    } catch {
+        if ($Keyboard) { throw }
+    }
+    if ($Keyboard -and $null -ne $focus) {
+        Assert-InputAllowed @{ Id = $focus.Current.ProcessId }
+        if ($focus.Current.IsPassword) { throw "background_unavailable: cannot send keys to a secure field." }
+    }
+    # Sample native focus and display layout after the potentially blocking UIA calls.
+    $displays = [OCUWin32]::Displays()
+    $layout = for ($i = 0; $i -lt $displays.Count; $i++) {
+        $display = $displays[$i]
+        if ($null -eq $displayID -and $display.Primary) { $displayID = $i + 1 }
+        $r = $display.Bounds
+        "$($display.Device):$($display.Primary):$($r.Left),$($r.Top),$($r.Right),$($r.Bottom)"
+    }
+    if ($displayID -lt 1 -or $displayID -gt $displays.Count) {
+        throw "background_unavailable: the requested display is unavailable."
+    }
+    $r = $displays[$displayID - 1].Bounds
+    $identity = @{
+        layout = $layout -join ';'
+        window = [long]$hwnd
+        focus = [long][OCUWin32]::FocusedWindow($hwnd)
+        control = $control
+    }
+    if ([OCUWin32]::GetForegroundWindow() -ne $hwnd) { throw "background_unavailable: foreground changed." }
+    return @{
+        displayID = $displayID
+        displayIDs = @(1..$displays.Count)
+        windowBounds = New-Frame $r.Left $r.Top ($r.Right - $r.Left) ($r.Bottom - $r.Top)
+        app = @{ name = $process.ProcessName; pid = $owner }
+        desktopIdentity = $identity
+    }
+}
+
+function Assert-DesktopContext($current, $expected, $expectedPid) {
+    $changed = $current.app.pid -ne $expectedPid
+    foreach ($field in @('x', 'y', 'width', 'height')) {
+        $changed = $changed -or $current.windowBounds.$field -ne $expected.windowBounds.$field
+    }
+    foreach ($field in $current.desktopIdentity.Keys) {
+        $changed = $changed -or $current.desktopIdentity.$field -cne $expected.desktopIdentity.$field
+    }
+    if ($changed) { throw "background_unavailable: display or focus changed. Run get_desktop_state again." }
+}
+
+function Get-DesktopKeys([string]$chord, [long]$window) {
+    $modifiers = @{ ctrl=17; control=17; alt=18; option=18; shift=16; win=91; windows=91; super=91; meta=91; cmd=91 }
+    $named = @{
+        enter=13; return=13; space=32; tab=9; esc=27; escape=27; backspace=8; delete=46; del=46
+        insert=45; home=36; end=35; pageup=33; pagedown=34; left=37; up=38; right=39; down=40
+        arrowleft=37; arrowup=38; arrowright=39; arrowdown=40
+        printscreen=44; capslock=20
+    }
+    $parts = $chord.Split('+')
+    $keys = @()
+    foreach ($part in $parts) {
+        $name = $part.Trim().ToUpperInvariant()
+        if ($modifiers.ContainsKey($name)) { $code = $modifiers[$name] }
+        elseif ($keys.Count -ne $parts.Count - 1) { throw "background_unavailable: A shortcut must start with its modifiers." }
+        elseif ($named.ContainsKey($name)) { $code = $named[$name] }
+        elseif ($name -cmatch '^[A-Z0-9]$') { $code = [int][char]$name }
+        elseif ($name -cmatch '^F([1-9]|1[0-9]|2[0-4])$') { $code = 111 + [int]$Matches[1] }
+        elseif ($name -in @('PLUS', 'MINUS') -or $name -cmatch '^[!-~]$') {
+            if ($name -eq 'PLUS') { $name = '+' }
+            if ($name -eq 'MINUS') { $name = '-' }
+            $mapping = [OCUWin32]::ShortcutKey([IntPtr]$window, [char]$name)
+            if ($mapping -lt 0 -or $mapping -gt 0x7ff) {
+                throw "background_unavailable: Key is not mapped by the target keyboard layout."
+            }
+            # VkKeyScanExW returns Shift, Ctrl and Alt in the high byte, including AltGr as Ctrl+Alt.
+            if (($mapping -band 0x200) -and $keys -notcontains $modifiers.ctrl) { $keys += $modifiers.ctrl }
+            if (($mapping -band 0x400) -and $keys -notcontains $modifiers.alt) { $keys += $modifiers.alt }
+            if (($mapping -band 0x100) -and $keys -notcontains $modifiers.shift) { $keys += $modifiers.shift }
+            $code = $mapping -band 0xff
+        }
+        else { throw "background_unavailable: Unsupported key name." }
+        if ($keys -contains $code) { throw "background_unavailable: Duplicate shortcut key." }
+        $keys += $code
+    }
+    return $keys
+}
+
+function Invoke-DesktopAction($operation) {
+    $batch = New-Object OCUWin32+DesktopInput
+    $bounds = $operation.windowBounds
+    $tool = $operation.tool
+    if ($tool -eq 'type_text') {
+        $batch.Text($operation.text)
+    } elseif ($tool -ne 'press_key') {
+        $prefixes = if ($tool -eq 'drag') { 'from_', 'to_' } else { '' }
+        $points = foreach ($prefix in $prefixes) {
+            $px = $operation.($prefix + 'x')
+            $py = $operation.($prefix + 'y')
+            if ($null -eq $px -or $null -eq $py -or $px -lt 0 -or $py -lt 0 -or
+                $px -ge $bounds.width -or $py -ge $bounds.height) { throw "Invalid desktop coordinates." }
+            $x = [int]($bounds.x + [math]::Floor([double]$px))
+            $y = [int]($bounds.y + [math]::Floor([double]$py))
+            Assert-InputAllowed @{ Id = $batch.PointOwner($x, $y) }
+            $x
+            $y
+        }
+        $batch.Pointer($tool, $points[0], $points[1], $points[2], $points[3],
+            $operation.mouse_button, $operation.click_count, $operation.direction, $operation.pages)
+    }
+    $current = Get-DesktopContext $operation.display_id -Keyboard:($tool -in @('type_text', 'press_key'))
+    Assert-DesktopContext $current $operation $operation.expected_pid
+    if ($tool -eq 'press_key') {
+        $batch.Chord([uint16[]]@(Get-DesktopKeys $operation.key $current.desktopIdentity.window))
+    }
+    if ($tool -eq 'type_text' -and -not $current.desktopIdentity.control) {
+        throw "background_unavailable: no focused control for text input."
+    }
+    try { $batch.Submit() } catch { throw $_.Exception.GetBaseException().Message }
+    return @{ ok = $true; text = "Desktop input sent. Use get_desktop_state to verify its effect." }
+}
+
 function Resolve-ObservationOptions($operation) {
     $values = @{ include_ax = $true; include_screenshot = $true }
     foreach ($key in @("include_ax", "include_screenshot")) {
@@ -962,7 +1288,10 @@ function Build-Snapshot([string]$query, $TextLimit = $script:DefaultTextLimit, [
     if (-not $IncludeAX -and -not $IncludeScreenshot) {
         throw "At least one of include_ax or include_screenshot must be true"
     }
-    $process = Resolve-App $query
+    $process = Resolve-App $query -AllowInstalled
+    if ($process.AppID) {
+        return @{ app = @{ name = $process.Name }; canOpen = $true; launchID = $process.AppID }
+    }
     $hwnd = [IntPtr]$process.MainWindowHandle
     $bounds = Get-WindowRectFrame $hwnd
     $rendered = @{ lines = @(); records = @() }
@@ -1014,7 +1343,7 @@ function Build-Snapshot([string]$query, $TextLimit = $script:DefaultTextLimit, [
                 [Console]::Error.WriteLine("Could not save the control tree before capture: " + $_.Exception.Message)
             }
         }
-        $snapshot.screenshotPngBase64 = Capture-WindowPngBase64 $bounds $hwnd
+        $snapshot.screenshotPngBase64 = Capture-PngBase64 $bounds $hwnd
         if ($null -ne $focusRecord -and (Get-FocusedEditHandle $hwnd) -ne $focus) {
             $snapshot.focusedElementIndex = $null
         }
@@ -1244,6 +1573,16 @@ $operation = $operationJson | ConvertFrom-Json
 try {
     if ($operation.tool -eq "list_apps") {
         $response = [pscustomobject]@{ ok = $true; text = (List-Apps) }
+    } elseif ($operation.tool -eq "get_desktop_state") {
+        $desktop = Get-DesktopContext $operation.display_id
+        $desktop.screenshotPngBase64 = Capture-PngBase64 $desktop.windowBounds ([IntPtr]::Zero) -Desktop
+        if (-not $desktop.screenshotPngBase64) { throw "background_unavailable: could not capture the desktop." }
+        Assert-DesktopContext (Get-DesktopContext $desktop.displayID) $desktop $desktop.app.pid
+        $response = @{ ok = $true; snapshot = $desktop }
+    } elseif ($null -ne $operation.display_id) {
+        $response = Invoke-DesktopAction $operation
+    } elseif ($operation.tool -eq "open_app") {
+        $response = Open-InstalledApp $operation
     } elseif ($operation.tool -eq "get_app_state") {
         $observation = Resolve-ObservationOptions $operation
         $response = [pscustomobject]@{ ok = $true; snapshot = (Build-Snapshot $operation.app (Resolve-TextLimit $operation.text_limit) ([int]$operation.max_tree_nodes) ([int]$operation.max_tree_depth) $observation.include_ax $observation.include_screenshot) }

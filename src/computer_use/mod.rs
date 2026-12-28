@@ -267,30 +267,56 @@ impl Session {
             return Ok(("Computer Use session cleared.".into(), None));
         }
         if name == "list_apps" {
+            self.snapshot = None;
             let response = self.backend.perform(json!({"tool": name}))?;
             let text = response["text"].as_str().unwrap_or_default();
             return Ok((escape_observation_separators(text), None));
         }
-        if name == "get_app_state" {
-            let app = string(args, "app", false)?;
-            let include_ax = boolean(args, "include_ax")?;
-            let include_screenshot = boolean(args, "include_screenshot")?;
+        if matches!(name, "get_app_state" | "get_desktop_state") {
+            let desktop = name == "get_desktop_state";
+            let app = if desktop {
+                ""
+            } else {
+                string(args, "app", false)?
+            };
+            let include_ax = !desktop && boolean(args, "include_ax")?;
+            let include_screenshot = desktop || boolean(args, "include_screenshot")?;
             if !include_ax && !include_screenshot {
                 return Err("At least one observation type is required.".into());
             }
             self.snapshot = None;
-            let response = self.backend.perform(json!({"tool": name, "app": app,
-                "include_ax": include_ax, "include_screenshot": include_screenshot}))?;
+            let request = if desktop {
+                let mut request = json!({"tool": name});
+                if let Some(id) = args.get("display_id") {
+                    let id = unsigned_integer(id)
+                        .filter(|id| (1..=u64::from(u32::MAX)).contains(id))
+                        .ok_or("Invalid display_id.")?;
+                    request["display_id"] = json!(id);
+                }
+                request
+            } else {
+                json!({"tool": name, "app": app,
+                    "include_ax": include_ax, "include_screenshot": include_screenshot})
+            };
+            let response = self.backend.perform(request)?;
             let mut state = response["snapshot"]
                 .as_object()
                 .cloned()
-                .ok_or("Missing window state")?;
+                .ok_or("Missing observation state")?;
             let image = state.remove("screenshotPngBase64");
             let image = image
                 .as_ref()
                 .and_then(Value::as_str)
                 .filter(|_| include_screenshot);
             let image_size = image.and_then(png_dimensions);
+            if desktop
+                && (image_size.is_none()
+                    || state.get("displayID").and_then(Value::as_u64).is_none())
+            {
+                return Err(
+                    "No usable desktop screenshot. Check screen recording permission.".into(),
+                );
+            }
             validate_observation(&state, include_ax, image_size.is_some())?;
             if let Some((width, height)) = image_size {
                 state.insert("screenshotWidth".into(), json!(width));
@@ -335,7 +361,7 @@ impl Session {
                         }
                     })
             })
-            .ok_or("Call get_app_state and use its current snapshot_id before acting.")?;
+            .ok_or("background_unavailable: Observe again with get_app_state or get_desktop_state and use its current snapshot_id.")?;
         let request = snapshot.action(name, args)?;
         // Consume the observation before dispatch. A timeout can occur after input was sent.
         self.snapshot = None;
@@ -348,6 +374,9 @@ impl Session {
 }
 
 fn validate_observation(state: &Object, include_ax: bool, has_image: bool) -> Result<()> {
+    if state.get("canOpen") == Some(&Value::Bool(true)) {
+        return Ok(());
+    }
     if has_image
         || (include_ax
             && state
@@ -378,13 +407,28 @@ impl Snapshot {
     }
 
     fn action(&self, name: &str, args: &Object) -> Result<Value> {
+        if name == "open_app" {
+            if self.state["canOpen"] != true {
+                return Err("background_unavailable: Observe an installed app without a window before opening it.".into());
+            }
+            return Ok(json!({"tool": name, "app": self.app, "launchID": self.state["launchID"]}));
+        }
+        let desktop = self.state["displayID"].is_u64();
         let pid = self.state["app"]["pid"]
             .as_u64()
-            .filter(|pid| *pid > 0)
+            .filter(|pid| desktop || *pid > 0)
             .ok_or("The observation did not identify the target process.")?;
-        let mut request = json!({"tool": name, "app": self.app, "expected_pid": pid,
-            "windowHandle": self.state["windowHandle"], "windowBounds": self.state["windowBounds"],
-            "windowPath": self.state["windowPath"], "windowIdentity": self.state["windowIdentity"]});
+        let mut request = if desktop {
+            if args.contains_key("element_index") || name == "set_value" {
+                return Err("Desktop input uses screenshot coordinates, not element_index.".into());
+            }
+            json!({"tool": name, "display_id": self.state["displayID"], "expected_pid": pid,
+                "desktopIdentity": self.state["desktopIdentity"], "windowBounds": self.state["windowBounds"]})
+        } else {
+            json!({"tool": name, "app": self.app, "expected_pid": pid,
+                "windowHandle": self.state["windowHandle"], "windowBounds": self.state["windowBounds"],
+                "windowPath": self.state["windowPath"], "windowIdentity": self.state["windowIdentity"]})
+        };
         let element = match args.get("element_index") {
             None => None,
             Some(value) => {
@@ -399,13 +443,25 @@ impl Snapshot {
             request["element"] = element.clone();
         }
         #[cfg(target_os = "windows")]
-        if name == "type_text" && element.is_none() {
+        if !desktop && name == "type_text" && element.is_none() {
             if let Some(focus) = self.state["focusedElementIndex"]
                 .as_u64()
                 .and_then(|index| self.element(index))
             {
                 request["keyboardFocusElement"] = focus.clone();
             }
+        }
+        let pixel_click = name == "click"
+            && element.is_none()
+            && args.contains_key("x")
+            && args.contains_key("y");
+        let desktop_only = name == "move"
+            || (!cfg!(target_os = "macos")
+                && (pixel_click || matches!(name, "drag" | "press_key")));
+        if !desktop && desktop_only {
+            return Err(
+                "background_unavailable: Call get_desktop_state before using desktop input.".into(),
+            );
         }
         match name {
             "click" => {
@@ -435,8 +491,17 @@ impl Snapshot {
                 request["mouse_button"] = json!(button);
                 request["click_count"] = json!(count);
             }
+            "move" => {
+                let (x, y) = self.point(args, "x", "y")?;
+                request["x"] = json!(x);
+                request["y"] = json!(y);
+            }
             "scroll" => {
-                if element.is_none() {
+                if desktop {
+                    let (x, y) = self.point(args, "x", "y")?;
+                    request["x"] = json!(x);
+                    request["y"] = json!(y);
+                } else if element.is_none() || args.contains_key("x") || args.contains_key("y") {
                     return Err("element_index is required.".into());
                 }
                 let direction = string(args, "direction", false)?;
@@ -448,7 +513,7 @@ impl Snapshot {
                     .map_or(Some(1.0), Value::as_f64)
                     .filter(|value| (0.1..=10.0).contains(value))
                     .ok_or("pages must be between 0.1 and 10.")?;
-                if !cfg!(target_os = "linux") && pages.fract() != 0.0 {
+                if !desktop && !cfg!(target_os = "linux") && pages.fract() != 0.0 {
                     return Err("pages must be a whole number on this platform.".into());
                 }
                 request["direction"] = json!(direction);
@@ -536,10 +601,23 @@ fn escape_observation_separators(text: &str) -> String {
 
 fn render_snapshot(state: &Value) -> String {
     // JSON formatting escapes embedded CR and LF in window and app names.
-    let mut result = format!(
-        "snapshot_id: {}\nApp: {}\nWindow: {}",
-        state["snapshot_id"], state["app"], state["windowTitle"]
-    );
+    if state["canOpen"] == true {
+        return format!(
+            "snapshot_id: {}\nApp: {}\nNo window. Use open_app to launch this installed app.",
+            state["snapshot_id"], state["app"]
+        );
+    }
+    let mut result = if state["displayID"].is_u64() {
+        format!(
+            "snapshot_id: {}\nDesktop display_id: {} (available: {})\nFrontmost app: {}\nUse screenshot pixels from the top left. Input affects the foreground.",
+            state["snapshot_id"], state["displayID"], state["displayIDs"], state["app"]
+        )
+    } else {
+        format!(
+            "snapshot_id: {}\nApp: {}\nWindow: {}",
+            state["snapshot_id"], state["app"], state["windowTitle"]
+        )
+    };
     if let Some(issue) = state["screenshotUnavailable"].as_str() {
         result.push_str(&format!("\nScreenshot: {issue}"));
     } else if let (Some(width), Some(height)) = (
@@ -648,8 +726,6 @@ fn tool_error(message: &str) -> Value {
 }
 
 fn tool_definitions(remote: bool) -> Vec<Value> {
-    let macos = cfg!(target_os = "macos");
-    let linux = cfg!(target_os = "linux");
     fn schema(name: &str, description: &str, properties: Object, required: &[&str]) -> Value {
         json!({"name": name, "description": description, "inputSchema": {
             "type": "object", "properties": properties, "required": required, "additionalProperties": false}})
@@ -662,48 +738,56 @@ fn tool_definitions(remote: bool) -> Vec<Value> {
     }
     let mut definitions = vec![
         schema("list_apps", "List applications or windows on this desktop.", Object::new(), &[]),
-        schema("get_app_state", "Observe an application or a window from list_apps. Returns a snapshot_id and optionally a window screenshot and its controls.",
+        schema("get_app_state", "Observe a window from list_apps, or use the exact name of an installed app to prepare open_app. Returns a single-use snapshot_id.",
             fields(&[("app", "string"), ("include_ax", "boolean"), ("include_screenshot", "boolean")]), &["app"]),
+        schema("get_desktop_state", "Capture a full display, including the system UI. Returns display IDs, a screenshot and a single-use snapshot_id for foreground actions. Observe again after every action.",
+            fields(&[("display_id", "integer")]), &[]),
         schema("end_session", "Clear the current observation and cursor.", Object::new(), &[]),
     ];
     let actions: &[(&str, &str, &[(&str, &str)], &[&str])] = &[
         (
+            "move",
+            "Move the pointer to a desktop screenshot pixel to hover or reveal a hidden panel.",
+            &[("x", "number"), ("y", "number")],
+            &["x", "y"],
+        ),
+        (
+            "open_app",
+            if cfg!(target_os = "macos") {
+                "Launch the installed application identified by get_app_state in the background. Verify with list_apps afterwards."
+            } else {
+                "Launch the installed application identified by get_app_state. It may take focus. Verify with list_apps afterwards."
+            },
+            &[],
+            &[],
+        ),
+        (
             "click",
-            if macos {
-                "Left-click a selected control once, or click an accessibility-verified screenshot point."
-            } else {
-                "Left-click a control in the observed window."
-            },
-            if macos {
-                &[
-                    ("element_index", "integer"),
-                    ("x", "number"),
-                    ("y", "number"),
-                    ("mouse_button", "string"),
-                    ("click_count", "integer"),
-                ]
-            } else {
-                &[("element_index", "integer")]
-            },
-            if macos { &[] } else { &["element_index"] },
+            "Click a desktop screenshot pixel (left, right or middle, 1-3 clicks), or a background window control by element_index. macOS also supports verified window pixels.",
+            &[
+                ("element_index", "integer"),
+                ("x", "number"),
+                ("y", "number"),
+                ("mouse_button", "string"),
+                ("click_count", "integer"),
+            ],
+            &[],
         ),
         (
             "scroll",
-            if linux {
-                "Scroll an observed scroll bar in the requested direction."
-            } else {
-                "Scroll a control in the observed window."
-            },
+            "Scroll at desktop pixel x,y (0.1 to 10 pages), or scroll a window element_index. Direction: up, down, left, right. Use whole pages for macOS and Windows background controls.",
             &[
                 ("element_index", "integer"),
+                ("x", "number"),
+                ("y", "number"),
                 ("direction", "string"),
-                ("pages", if linux { "number" } else { "integer" }),
+                ("pages", "number"),
             ],
-            &["element_index", "direction"],
+            &["direction"],
         ),
         (
             "drag",
-            "Drag between two accessibility-verified points in the observed screenshot.",
+            "Drag between two pixels of a desktop screenshot. On macOS, also accepts verified window points.",
             &[
                 ("from_x", "number"),
                 ("from_y", "number"),
@@ -714,23 +798,15 @@ fn tool_definitions(remote: bool) -> Vec<Value> {
         ),
         (
             "press_key",
-            "Send a named key or shortcut to the control identified as focused in the observation.",
+            "Send a key or shortcut to the desktop (e.g. ctrl+l, win+r, super, cmd+space). macOS also supports an observed background window focus.",
             &[("key", "string")],
             &["key"],
         ),
         (
             "type_text",
-            if linux {
-                "Type into a selected editable control in the target window."
-            } else {
-                "Type into a selected editable control or the editable control identified as focused in the observation."
-            },
+            "Type Unicode text at desktop focus or into a background window control (element_index required for Linux window controls).",
             &[("text", "string"), ("element_index", "integer")],
-            if linux {
-                &["text", "element_index"]
-            } else {
-                &["text"]
-            },
+            &["text"],
         ),
         (
             "set_value",
@@ -740,9 +816,6 @@ fn tool_definitions(remote: bool) -> Vec<Value> {
         ),
     ];
     for &(name, description, parameters, mandatory) in actions {
-        if !macos && matches!(name, "drag" | "press_key") {
-            continue;
-        }
         let mut properties = fields(parameters);
         for field in ["text", "value"] {
             if let Some(property) = properties.get_mut(field) {
@@ -755,7 +828,7 @@ fn tool_definitions(remote: bool) -> Vec<Value> {
             .chain(mandatory.iter().copied())
             .collect::<Vec<_>>();
         let mut definition = schema(name, description, properties, &required);
-        if macos && name == "click" {
+        if matches!(name, "click" | "scroll") {
             definition["inputSchema"]["oneOf"] = json!([
                 {"required": ["element_index"], "not": {"anyOf": [{"required": ["x"]}, {"required": ["y"]}]}},
                 {"required": ["x", "y"], "not": {"required": ["element_index"]}}
@@ -816,6 +889,11 @@ mod tests {
         for tool in [
             "get_app_state",
             "list_apps",
+            "get_desktop_state",
+            "open_app",
+            "move",
+            "drag",
+            "press_key",
             "click",
             "type_text",
             "set_value",
@@ -824,20 +902,79 @@ mod tests {
         ] {
             assert!(tools.iter().any(|item| item["name"] == tool), "{tool}");
         }
+        for name in ["click", "scroll"] {
+            let tool = tools.iter().find(|t| t["name"] == name).unwrap();
+            let schema = &tool["inputSchema"];
+            assert!(schema["properties"]["x"].is_object());
+            assert!(schema["properties"]["element_index"].is_object());
+            assert_eq!(schema["oneOf"].as_array().unwrap().len(), 2);
+        }
+    }
+
+    #[test]
+    fn desktop_input_is_bound_to_the_observed_display_and_pixels() {
+        let mut snapshot = Snapshot {
+            id: json!(2),
+            observed_at: Instant::now(),
+            app: String::new(),
+            state: json!({"displayID": 42, "app": {"pid": 7}, "desktopIdentity": {"focus": 12},
+                "windowBounds":{"x":-2000,"y":-20,"width":2000,"height":1000}}),
+            image_size: Some((1000, 500)),
+        };
+        let point = json!({"x":50,"y":30,"display_id":1,"direction":"down","pages":0.5});
+        for tool in ["click", "move", "scroll"] {
+            let request = snapshot.action(tool, point.as_object().unwrap()).unwrap();
+            assert_eq!(request["display_id"], 42);
+            assert_eq!(request["expected_pid"], 7);
+            assert_eq!(request["desktopIdentity"]["focus"], 12);
+            assert_eq!(request["windowBounds"]["x"], -2000);
+            assert_eq!(request["x"], 100.0);
+            assert_eq!(request["y"], 60.0);
+        }
+        for args in [
+            json!({"x":1000,"y":1}),
+            json!({"x":1,"y":-1}),
+            json!({"element_index":0}),
+        ] {
+            assert!(snapshot.action("click", args.as_object().unwrap()).is_err());
+        }
+        snapshot.state.as_object_mut().unwrap().remove("displayID");
+        snapshot.image_size = None;
+        assert!(snapshot.action("move", point.as_object().unwrap()).is_err());
+        #[cfg(not(target_os = "macos"))]
+        for (name, args) in [
+            ("click", point),
+            ("drag", json!({"from_x":1,"from_y":2,"to_x":3,"to_y":4})),
+            ("press_key", json!({"key":"enter"})),
+        ] {
+            assert_eq!(
+                snapshot.action(name, args.as_object().unwrap()),
+                Err(
+                    "background_unavailable: Call get_desktop_state before using desktop input."
+                        .into()
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn open_app_only_uses_the_installed_application_from_the_observation() {
+        let mut snapshot = Snapshot {
+            id: json!(1),
+            observed_at: Instant::now(),
+            app: "Example".into(),
+            state: json!({"canOpen": true, "launchID": "observed"}),
+            image_size: None,
+        };
+        let args = json!({"app":"other", "launchID":"unobserved"});
         assert_eq!(
-            tools.iter().any(|item| item["name"] == "drag"),
-            cfg!(target_os = "macos")
+            snapshot
+                .action("open_app", args.as_object().unwrap())
+                .unwrap(),
+            json!({"tool":"open_app", "app":"Example", "launchID":"observed"})
         );
-        assert_eq!(
-            tools.iter().any(|item| item["name"] == "press_key"),
-            cfg!(target_os = "macos")
-        );
-        let scroll = tools.iter().find(|tool| tool["name"] == "scroll").unwrap();
-        assert!(scroll["inputSchema"]["required"]
-            .as_array()
-            .unwrap()
-            .contains(&json!("element_index")));
-        assert!(scroll["inputSchema"]["properties"].get("x").is_none());
+        snapshot.state = json!({"app": {"pid": 8}, "windowHandle": 9});
+        assert!(snapshot.action("open_app", &Object::new()).is_err());
     }
 
     #[test]
@@ -872,7 +1009,7 @@ mod tests {
         assert_eq!(response["result"]["isError"], true);
         assert_eq!(
             response["result"]["content"][0]["text"],
-            "Call get_app_state and use its current snapshot_id before acting."
+            "background_unavailable: Observe again with get_app_state or get_desktop_state and use its current snapshot_id."
         );
     }
 
@@ -947,7 +1084,7 @@ mod tests {
         let result = session.handle(click.to_string().as_bytes()).unwrap();
         assert_eq!(
             result["result"]["content"][0]["text"],
-            "Call get_app_state and use its current snapshot_id before acting."
+            "background_unavailable: Observe again with get_app_state or get_desktop_state and use its current snapshot_id."
         );
     }
 
@@ -1050,19 +1187,22 @@ mod tests {
                           "elements": [{"index": 5}], "focusedElementIndex": 5}),
             image_size: Some((800, 400)),
         };
-        let args = json!({"x": 100.0, "y": 60.0, "expected_pid": 9, "click_method": "global"});
-        let request = snapshot.action("click", args.as_object().unwrap()).unwrap();
-        assert_eq!(request["expected_pid"], 5);
-        assert_eq!(request["windowHandle"], 132);
-        assert_eq!(request["x"], 50.0);
-        assert_eq!(request["y"], 30.0);
-        assert!(request.get("click_method").is_none());
-        let click = json!({"element_index": 5.0, "click_count": 1.0});
+        #[cfg(target_os = "macos")]
+        {
+            let args = json!({"x": 100.0, "y": 60.0});
+            let request = snapshot.action("click", args.as_object().unwrap()).unwrap();
+            assert_eq!(request["x"], 50.0);
+            assert_eq!(request["y"], 30.0);
+        }
+        let click = json!({"element_index": 5.0, "click_count": 1.0, "expected_pid": 9, "click_method": "global"});
         let request = snapshot
             .action("click", click.as_object().unwrap())
             .unwrap();
         assert_eq!(request["element"]["index"], 5);
         assert_eq!(request["click_count"], 1);
+        assert_eq!(request["expected_pid"], 5);
+        assert_eq!(request["windowHandle"], 132);
+        assert!(request.get("click_method").is_none());
         for invalid in [json!(-1.0), json!(5.5), json!(18446744073709551616.0)] {
             let click = json!({"element_index": invalid});
             assert_eq!(

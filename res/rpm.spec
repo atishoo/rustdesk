@@ -7,6 +7,8 @@ URL:        https://rustdesk.com
 Vendor:     rustdesk <info@rustdesk.com>
 Requires:   gtk3 libxcb libXfixes alsa-lib libva2 gstreamer1-plugins-base
 Recommends: libayatana-appindicator-gtk3 libxdo
+Recommends: python3-gobject at-spi2-core libXres libXcomposite libXrandr libXtst
+Recommends: xdg-desktop-portal pipewire-gstreamer gstreamer1-plugins-good
 
 # https://docs.fedoraproject.org/en-US/packaging-guidelines/Scriptlets/
 

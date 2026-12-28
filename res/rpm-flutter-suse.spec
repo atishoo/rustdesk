@@ -7,6 +7,8 @@ URL:        https://rustdesk.com
 Vendor:     rustdesk <info@rustdesk.com>
 Requires:   gtk3 libxcb1 libXfixes3 alsa-utils libXtst6 libva2 gstreamer-plugins-base gstreamer-plugin-pipewire
 Recommends: libayatana-appindicator3-1 xdotool libdrm.so.2()(64bit) libEGL.so.1()(64bit) libGLESv2.so.2()(64bit)
+Recommends: python3-gobject-Gdk at-spi2-core typelib-1_0-Atspi-2_0 libXRes.so.1()(64bit) libXcomposite1 libXrandr2
+Recommends: xdg-desktop-portal typelib-1_0-Gst-1_0 gstreamer-plugins-good
 Provides:   libdesktop_drop_plugin.so()(64bit), libdesktop_multi_window_plugin.so()(64bit), libfile_selector_linux_plugin.so()(64bit), libflutter_custom_cursor_plugin.so()(64bit), libflutter_linux_gtk.so()(64bit), libscreen_retriever_plugin.so()(64bit), libtray_manager_plugin.so()(64bit), liburl_launcher_linux_plugin.so()(64bit), libwindow_manager_plugin.so()(64bit), libwindow_size_plugin.so()(64bit), libtexture_rgba_renderer_plugin.so()(64bit)
 # libdrmtap is dlopen-ed by the root service only when DRM capture is on, and falls back if it cannot
 # load, so its own dependencies (newer glibc, EGL, libdrm) must not become requirements of the package.

@@ -18,7 +18,7 @@ try:
     import gi
 
     gi.require_version("Atspi", "2.0")
-    from gi.repository import Atspi
+    from gi.repository import Atspi, Gio, GLib
 except (ImportError, ValueError) as exc:
     raise RuntimeError(
         "Install Python 3 PyGObject and the AT-SPI 2.0 typelib "
@@ -169,6 +169,19 @@ def iter_apps():
     return apps
 
 
+def focused_control(pid=None):
+    for app in iter_apps():
+        if pid is not None and node_pid(app) != pid:
+            continue
+        for _, window in app_windows(app):
+            if state_contains(window, Atspi.StateType.ACTIVE):
+                nodes, _ = prioritized_tree_nodes(window, [], MAX_ELEMENTS, MAX_DEPTH, None,
+                                                  time.monotonic() + 0.5)
+                target = next((n for _, n, _ in nodes if state_contains(n, Atspi.StateType.FOCUSED)), None)
+                return app, window, target
+    return None, None, None
+
+
 def app_windows(app):
     windows = []
     for index in range(child_count(app)):
@@ -220,9 +233,18 @@ def resolve_window(query):
             return app, index, window
         if not exact_titles:
             exact_apps = [app for app in apps if node_name(app).casefold() == normalized]
-            if len(exact_apps) == 1:
+            if len(exact_apps) == 1 and any(entry[1] is exact_apps[0] for entry in titles):
                 app = exact_apps[0]
                 return app, *main_window(app)
+            # Only visible, installed launchers can be selected by their exact application name.
+            if len(exact_apps) <= 1 and not any(ch in selector for ch in "/\\:\n\r"):
+                installed = [app for app in Gio.AppInfo.get_all()
+                             if app.get_id() and app.should_show()
+                             and normalized in (app.get_name().casefold(), app.get_display_name().casefold())]
+                if len(installed) == 1:
+                    return installed[0], None, None
+                if len(installed) > 1:
+                    raise RuntimeError("Multiple installed apps match this name. Choose a unique name.")
             partial_titles = [entry for entry in titles if normalized in entry[0]]
             if len(partial_titles) == 1:
                 _, app, index, window = partial_titles[0]
@@ -460,6 +482,8 @@ def render_tree(root, window_bounds, root_path, text_limit=DEFAULT_TEXT_LIMIT, m
 
 def build_snapshot(query, text_limit=DEFAULT_TEXT_LIMIT, max_tree_nodes=MAX_ELEMENTS, max_tree_depth=MAX_DEPTH, include_ax=True, include_screenshot=True):
     app, window_index, window = resolve_window(query)
+    if window is None:
+        return {"app": {"name": app.get_name()}, "canOpen": True, "launchID": app.get_id()}
     bounds = extents(window)
     pid = node_pid(app)
     title = node_name(window)
@@ -666,10 +690,79 @@ def set_element_value(node, value, before_dispatch):
     return False
 
 
+def check_focus(focus, keyboard=False):
+    _, window, target = focus
+    for node, state in ((window, Atspi.StateType.ACTIVE), (target, Atspi.StateType.FOCUSED)):
+        if node is not None:
+            node.clear_cache()
+            if not state_contains(node, state):
+                raise RuntimeError("foreground_changed: desktop focus changed. Observe again.")
+    if keyboard and target is not None and is_password(target):
+        raise RuntimeError("Cannot send keys to a password control. Nothing was sent.")
+
+
+def type_focused_text(focus, text, check_desktop):
+    app, _, target = focus
+    if target is None or not supports_interface(target, "EditableText"):
+        return False
+    toolkit = str(safe(app.get_toolkit_name) or "").casefold()
+    interface = safe(target.get_text_iface)
+    if not interface or not (is_gtk3(app) or toolkit == "qt"):
+        return False
+
+    def focused():
+        check_focus(focus)
+        check_desktop()
+
+    def all_selected():
+        selection = Atspi.Text.get_selection(interface, 0)
+        return selection.start_offset == 0 and selection.end_offset == Atspi.Text.get_character_count(interface)
+
+    selections = Atspi.Text.get_n_selections(interface)
+    if not selections:
+        offset = Atspi.Text.get_caret_offset(interface)
+        count = Atspi.Text.get_character_count(interface)
+        length = len(text.encode("utf-16-le")) // 2 if toolkit == "qt" else len(text)
+
+        def check_caret(_):
+            if Atspi.Text.get_caret_offset(interface) != offset:
+                raise RuntimeError("The caret moved. Observe again.")
+
+        if not insert_text(target, text, toolkit, check_caret, focused):
+            return False
+        verify_set_value(text, lambda: Atspi.Text.get_text(interface, offset, offset + length)
+                         if Atspi.Text.get_character_count(interface) == count + length else None)
+        return True
+    if selections == 1 and all_selected():
+        def before_replace(_):
+            focused()
+            if not all_selected():
+                raise RuntimeError("The selection changed. Nothing was sent.")
+        if set_element_value(target, text, before_replace):
+            # Replacing the entire GTK entry resets its caret to the beginning.
+            focused()
+            if not Atspi.Text.set_caret_offset(interface, Atspi.Text.get_character_count(interface)):
+                raise RuntimeError("action_unverified: text was replaced but the caret could not be restored.")
+            return True
+    return False
+
+
 def perform_operation(operation):
     tool = operation.get("tool")
+    if tool == "get_desktop_state" or "display_id" in operation:
+        return X11Desktop().perform(operation)
+    Atspi.set_timeout(500, -1)
+    if Atspi.init() != 0:
+        raise RuntimeError("Could not connect to the AT-SPI accessibility bus.")
     if tool == "list_apps":
         return {"ok": True, "text": list_apps_text()}
+    if tool == "open_app":
+        app, _, window = resolve_window(operation.get("app", ""))
+        if window is not None or app.get_id() != operation.get("launchID"):
+            raise RuntimeError("The observed application changed. Nothing was sent.")
+        flags = GLib.SpawnFlags.SEARCH_PATH | GLib.SpawnFlags.STDOUT_TO_DEV_NULL | GLib.SpawnFlags.STDERR_TO_DEV_NULL
+        dispatch_action(lambda: app.launch_uris_as_manager([], None, flags, None, None, None, None))
+        return {"ok": True, "text": "Launch requested. Use list_apps to verify the window."}
     if tool == "get_app_state":
         for key in ("include_ax", "include_screenshot"):
             if key in operation and not isinstance(operation[key], bool):
@@ -815,17 +908,14 @@ def scroll_accessible(scrollbar, direction, pages, before_dispatch):
 def main():
     require_desktop_session()
     operation = json.load(sys.stdin.buffer)
-    Atspi.set_timeout(500, -1)
     try:
-        if Atspi.init() != 0:
-            raise RuntimeError("Could not connect to the AT-SPI accessibility bus.")
         response = perform_operation(operation)
     except Exception as exc:
         response = {"ok": False, "error": str(exc)}
     print(json.dumps(response, separators=(",", ":")))
 
 
-if __name__ == "__main__":
+if __name__ == "__main__" and "--portal" not in sys.argv:
     try:
         main()
     except Exception:

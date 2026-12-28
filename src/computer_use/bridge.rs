@@ -1,27 +1,26 @@
 use super::{Result, RESPONSE_LIMIT};
 use serde_json::Value;
+use std::{io::Read, time::Duration};
 
 #[cfg(target_os = "macos")]
 const MACOS_FRAME_LIMIT: usize = 256 * 1024;
 
 #[cfg(target_os = "macos")]
+use std::os::unix::fs::{FileTypeExt, MetadataExt};
+#[cfg(unix)]
 use std::{
-    io::{BufRead, BufReader, Read, Write},
+    io::{BufRead, BufReader, Write},
     net::Shutdown,
-    os::unix::{
-        fs::{FileTypeExt, MetadataExt},
-        net::UnixStream,
-    },
-    time::Duration,
+    os::unix::net::UnixStream,
 };
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 use std::{
     fs::{self, File},
-    io::{Read, Seek},
+    io::Seek,
     path::Path,
     process::Command,
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 #[derive(Default)]
@@ -30,6 +29,8 @@ pub(super) struct Backend {
     connection: Option<UnixStream>,
     #[cfg(target_os = "macos")]
     remote: bool,
+    #[cfg(target_os = "linux")]
+    portal: Option<Portal>,
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     cursor: super::cursor::Cursor,
 }
@@ -47,7 +48,24 @@ impl Backend {
         #[cfg(target_os = "macos")]
         let outcome = self.call_macos(&request);
         #[cfg(any(target_os = "linux", target_os = "windows"))]
+        if request["tool"] == "get_desktop_state" {
+            self.cursor.clear();
+        }
+        #[cfg(windows)]
         let outcome = call_script(&request);
+        #[cfg(target_os = "linux")]
+        let outcome = if (request["tool"] == "get_desktop_state"
+            || request.get("display_id").is_some())
+            && (["WAYLAND_DISPLAY", "WAYLAND_SOCKET"]
+                .iter()
+                .any(|key| std::env::var_os(key).is_some_and(|s| !s.is_empty()))
+                || std::env::var("XDG_SESSION_TYPE")
+                    .is_ok_and(|s| s.eq_ignore_ascii_case("wayland")))
+        {
+            self.call_portal(&request)
+        } else {
+            call_script(&request)
+        };
         let response = match outcome {
             Ok(value) => value,
             Err(error) => {
@@ -72,6 +90,10 @@ impl Backend {
     }
 
     pub(super) fn end_session(&mut self) -> Result<()> {
+        #[cfg(target_os = "linux")]
+        {
+            self.portal = None;
+        }
         #[cfg(target_os = "macos")]
         if let Some(stream) = self.connection.take() {
             finish_macos_session(stream).map_err(|error| {
@@ -83,6 +105,28 @@ impl Backend {
         Ok(())
     }
 
+    #[cfg(target_os = "linux")]
+    fn call_portal(&mut self, request: &Value) -> Result<Value> {
+        let observing = request["tool"] == "get_desktop_state";
+        let mut portal = match self.portal.take() {
+            Some(portal) => portal,
+            None if observing => Portal::start()?,
+            None => return Err("The desktop session ended. Call get_desktop_state again.".into()),
+        };
+        let frame = serde_json::to_vec(request).map_err(|e| e.to_string())?;
+        let response = send_request(&mut portal.stream, &frame).map_err(|error| {
+            if observing {
+                format!("Wayland desktop capture failed: {error}")
+            } else {
+                format!("action_unverified: Wayland input may have been sent: {error}")
+            }
+        })?;
+        if response["sessionClosed"] != true {
+            self.portal = Some(portal);
+        }
+        Ok(response)
+    }
+
     #[cfg(target_os = "macos")]
     fn call_macos(&mut self, request: &Value) -> Result<Value> {
         use std::io::ErrorKind;
@@ -92,14 +136,14 @@ impl Backend {
         }
         let read_only = matches!(
             request["tool"].as_str(),
-            Some("list_apps" | "get_app_state")
+            Some("list_apps" | "get_app_state" | "get_desktop_state")
         );
         let reused = self.connection.is_some();
         let mut stream = match self.connection.take() {
             Some(stream) => stream,
             None => connect_to_rustdesk(self.remote)?,
         };
-        let response = match send_macos_request(&mut stream, &frame) {
+        let response = match send_request(&mut stream, &frame) {
             Err(error)
                 if reused
                     && read_only
@@ -113,7 +157,7 @@ impl Backend {
                     ) =>
             {
                 stream = connect_to_rustdesk(self.remote)?;
-                send_macos_request(&mut stream, &frame)
+                send_request(&mut stream, &frame)
             }
             response => response,
         }
@@ -201,7 +245,7 @@ fn connect_to_rustdesk(remote: bool) -> Result<UnixStream> {
         .set_write_timeout(Some(Duration::from_secs(10)))
         .map_err(|error| error.to_string())?;
     let origin = stream.write_all(if remote { b"R" } else { b"L" });
-    let approval = read_macos_response(&mut stream)
+    let approval = read_response(&mut stream)
         .map_err(|error| format!("Could not open a Computer Use session: {error}"))?;
     if approval["ok"] != true {
         return Err(approval["error"]
@@ -213,15 +257,15 @@ fn connect_to_rustdesk(remote: bool) -> Result<UnixStream> {
     Ok(stream)
 }
 
-#[cfg(target_os = "macos")]
-fn send_macos_request(stream: &mut UnixStream, frame: &[u8]) -> std::io::Result<Value> {
+#[cfg(unix)]
+fn send_request(stream: &mut UnixStream, frame: &[u8]) -> std::io::Result<Value> {
     stream.write_all(frame)?;
     stream.write_all(b"\n")?;
-    read_macos_response(stream)
+    read_response(stream)
 }
 
-#[cfg(target_os = "macos")]
-fn read_macos_response(stream: &mut UnixStream) -> std::io::Result<Value> {
+#[cfg(unix)]
+fn read_response(stream: &mut UnixStream) -> std::io::Result<Value> {
     let mut response = Vec::new();
     BufReader::new(stream)
         .take(RESPONSE_LIMIT + 1)
@@ -267,6 +311,72 @@ fn macos_action_without_response_is_unverified() {
 #[cfg(target_os = "linux")]
 pub(super) type PrivateDir = tempfile::TempDir;
 
+#[cfg(target_os = "linux")]
+const LINUX_RUNTIME: &str = concat!(
+    include_str!("x11_capture.py"),
+    "\n",
+    include_str!("linux.py"),
+    "\n",
+    include_str!("wayland.py")
+);
+
+// Wayland portal grants are tied to the requesting D-Bus connection. Keep that
+// connection in a single child for this MCP session only.
+#[cfg(target_os = "linux")]
+struct Portal {
+    stream: UnixStream,
+    runtime: super::desktop_process::DesktopProcess,
+    _directory: PrivateDir,
+}
+
+#[cfg(target_os = "linux")]
+impl Portal {
+    fn start() -> Result<Self> {
+        use std::{os::fd::OwnedFd, process::Stdio};
+
+        let directory = private_tempdir("rustdesk-computer-use-")?;
+        let script = directory.path().join("desktop.py");
+        fs::write(&script, LINUX_RUNTIME).map_err(|e| e.to_string())?;
+        let (stream, child) = UnixStream::pair().map_err(|e| e.to_string())?;
+        let timeout = Some(Duration::from_secs(25));
+        stream
+            .set_read_timeout(timeout)
+            .map_err(|e| e.to_string())?;
+        stream
+            .set_write_timeout(timeout)
+            .map_err(|e| e.to_string())?;
+        let input = child.try_clone().map_err(|e| e.to_string())?;
+        let mut command = interpreter(&script)?;
+        command
+            .arg("--portal")
+            .stdin(OwnedFd::from(input))
+            .stdout(OwnedFd::from(child))
+            .stderr(Stdio::null());
+        Ok(Self {
+            stream,
+            runtime: super::desktop_process::spawn(command).map_err(|e| e.to_string())?,
+            _directory: directory,
+        })
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for Portal {
+    fn drop(&mut self) {
+        let _ = self.stream.shutdown(Shutdown::Write);
+        let child = &mut self.runtime.child;
+        let deadline = Instant::now() + Duration::from_millis(500);
+        while Instant::now() < deadline {
+            if let Ok(Some(_)) = child.try_wait() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(15));
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+}
+
 #[cfg(windows)]
 pub(super) use super::windows_directory::{private_tempdir, PrivateDir};
 
@@ -298,14 +408,7 @@ fn call_script(request: &Value) -> Result<Value> {
     #[cfg(target_os = "windows")]
     let (runtime, source) = ("runtime.ps1", include_str!("windows.ps1"));
     #[cfg(target_os = "linux")]
-    let (runtime, source) = (
-        "runtime.py",
-        concat!(
-            include_str!("x11_capture.py"),
-            "\n",
-            include_str!("linux.py")
-        ),
-    );
+    let (runtime, source) = ("runtime.py", LINUX_RUNTIME);
     let script = directory.path().join(runtime);
     fs::write(&script, source).map_err(|error| error.to_string())?;
     let mut output = private_file(directory.path(), "stdout").map_err(|error| error.to_string())?;

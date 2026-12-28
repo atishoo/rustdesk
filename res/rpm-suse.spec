@@ -5,6 +5,8 @@ Summary:    RPM package
 License:    GPL-3.0
 Requires:   gtk3 libxcb1 libXfixes3 alsa-utils libXtst6 libva2 gstreamer-plugins-base gstreamer-plugin-pipewire
 Recommends: libayatana-appindicator3-1 xdotool
+Recommends: python3-gobject-Gdk at-spi2-core typelib-1_0-Atspi-2_0 libXRes.so.1()(64bit) libXcomposite1 libXrandr2
+Recommends: xdg-desktop-portal typelib-1_0-Gst-1_0 gstreamer-plugins-good
 
 # https://docs.fedoraproject.org/en-US/packaging-guidelines/Scriptlets/
 
