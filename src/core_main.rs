@@ -224,7 +224,11 @@ pub fn core_main() -> Option<CoreMainAction> {
         return None;
     }
     if args.is_empty() || crate::common::is_empty_uni_link(&args[0]) {
-        #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+        #[cfg(any(
+            all(target_os = "macos", not(feature = "flutter")),
+            target_os = "windows",
+            target_os = "linux"
+        ))]
         if !is_root() {
             crate::hbbs_http::computer_use::main_window_startup();
         }

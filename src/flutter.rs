@@ -1899,6 +1899,12 @@ pub fn start_global_event_stream(s: StreamSink<String>, app_type: String) -> Res
     drop(lock);
     #[cfg(not(target_os = "ios"))]
     if app_type_values[0] == APP_TYPE_MAIN {
+        // Finder can reopen the main window through --server with an empty URL argument.
+        #[cfg(target_os = "macos")]
+        if !crate::platform::is_root() {
+            static STARTED: std::sync::Once = std::sync::Once::new();
+            STARTED.call_once(crate::hbbs_http::computer_use::main_window_startup);
+        }
         async_tasks::start_device_credential_sync();
         crate::hbbs_http::device_credential::CHANGED.notify_one();
     }
