@@ -124,7 +124,8 @@ class ConnectionControls extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   const Flexible(child: UpdateNotice()),
-                  if (!bind.isOutgoingOnly()) const IncomingConnections(),
+                  if (!bind.isOutgoingOnly())
+                    IncomingConnections(bottomInset: inset),
                 ]),
           ),
         ]),

@@ -184,17 +184,18 @@ class CapyLinkWindow extends StatelessWidget {
         final home = state.selected == 0;
         final current = state.selectedTabInfo;
         final dark = theme.brightness == Brightness.dark;
-        var backStyle =
-            capyLinkStyle(dark ? Colors.white : const Color(0xff0a213e));
-        if (current.key == kTabLabelIncomingPage) {
-          backStyle = backStyle.copyWith(
-            textStyle: WidgetStatePropertyAll(
-                capyButtonTextStyle(context, fontWeight: FontWeight.w500)),
-            backgroundColor: WidgetStatePropertyAll(
-                dark ? const Color(0xff263f5c) : Colors.white),
-            overlayColor: WidgetStatePropertyAll(MyTheme.accent.withAlpha(24)),
-          );
-        }
+        final backStyle = capyLinkStyle(
+          dark ? Colors.white : const Color(0xff0a213e),
+        ).copyWith(
+          textStyle: current.key == kTabLabelIncomingPage
+              ? WidgetStatePropertyAll(
+                  capyButtonTextStyle(context, fontWeight: FontWeight.w500))
+              : null,
+          backgroundColor: WidgetStateProperty.resolveWith((states) =>
+              states.contains(WidgetState.hovered)
+                  ? (dark ? const Color(0xff263f5c) : Colors.white)
+                  : Colors.transparent),
+        );
         final titleBarHeight = home && incomingOnly
             ? kDesktopTabBarHeight
             : capyMainTitleBarHeight;

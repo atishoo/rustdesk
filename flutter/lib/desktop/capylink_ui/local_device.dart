@@ -360,7 +360,9 @@ class LocalDeviceNotice extends StatelessWidget {
 }
 
 class IncomingConnections extends StatelessWidget {
-  const IncomingConnections({super.key});
+  final double bottomInset;
+
+  const IncomingConnections({super.key, this.bottomInset = 12});
 
   @override
   Widget build(BuildContext context) {
@@ -371,7 +373,7 @@ class IncomingConnections extends StatelessWidget {
       return Align(
         alignment: AlignmentDirectional.centerEnd,
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
+          padding: EdgeInsets.only(top: 12, bottom: bottomInset),
           child: SizedBox.square(
             dimension: 48,
             child: Tooltip(

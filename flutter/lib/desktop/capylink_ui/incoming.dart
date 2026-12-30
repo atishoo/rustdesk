@@ -8,7 +8,6 @@ import '../../models/server_model.dart';
 import '../../utils/platform_channel.dart';
 import 'detail_page.dart';
 import 'main_window.dart';
-import 'session_tools.dart' show sessionToolButton;
 
 ({Color color, String label, IconData icon}) _status(
     BuildContext context, Client client) {
@@ -69,39 +68,11 @@ class IncomingPage extends StatelessWidget {
     this.side,
   });
 
-  static Widget empty({
-    required bool connecting,
-    required VoidCallback retry,
-  }) {
-    return CapyLinkDetailPage(
-      title: translate('Incoming connection'),
-      navigation: const [],
-      child: Container(
-        alignment: Alignment.center,
-        padding: capyScrollPadding,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.devices_outlined, color: MyTheme.accent, size: 54),
-            const SizedBox(height: 20),
-            Text(
-              translate(
-                  connecting ? 'Connecting...' : 'No incoming connections'),
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 14),
-            FilledButton.icon(
-              style: sessionToolButton(),
-              onPressed: retry,
-              icon: const Icon(Icons.refresh_rounded, size: 17),
-              label: Text(translate('Retry')),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  static Widget empty() => CapyLinkDetailPage(
+        title: translate('Incoming connection'),
+        navigation: const [],
+        child: const SizedBox.expand(),
+      );
 
   @override
   Widget build(BuildContext context) {

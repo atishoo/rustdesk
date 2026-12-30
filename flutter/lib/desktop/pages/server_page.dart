@@ -15,7 +15,6 @@ import '../../common/formatter/id_formatter.dart';
 import '../../common/widgets/chat_page.dart';
 import '../../models/platform_model.dart';
 import '../../models/server_model.dart';
-import '../../models/state_model.dart';
 import '../capylink_ui/chat.dart';
 import '../capylink_ui/file_transfer.dart';
 import '../capylink_ui/incoming.dart';
@@ -199,10 +198,7 @@ class ConnectionManagerState extends State<ConnectionManager>
     return Obx(() {
       final clients = model.clients;
       if (!model.panelConnected.value || clients.isEmpty) {
-        return IncomingPage.empty(
-          connecting: stateGlobal.incomingConnCount.value > 0,
-          retry: () => model.setPanelOpen(true),
-        );
+        return IncomingPage.empty();
       }
       final client = clients.firstWhereOrNull((c) => c.id == _selectedId) ??
           clients.firstWhereOrNull(

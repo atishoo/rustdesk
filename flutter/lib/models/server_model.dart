@@ -172,6 +172,11 @@ class ServerModel with ChangeNotifier {
         } else {
           _zeroClientLengthCounter = 0;
         }
+      } else if (_panelOpen &&
+          !panelConnected.value &&
+          (connectionStatus['incoming_conn_count'] ?? 0) > 0) {
+        // The connection manager can exit with the last client and restart later.
+        setPanelOpen(true);
       }
 
       updatePasswordModel();
