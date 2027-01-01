@@ -639,7 +639,6 @@ mod strategy_tests {
             "enable-block-input",
             "enable-privacy-mode",
             "enable-camera",
-            "allow-remote-config-modification",
             "approve-mode",
             "verification-method",
             "temporary-password-length",

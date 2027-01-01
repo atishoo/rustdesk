@@ -23,6 +23,11 @@ use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
 };
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use std::{
+    sync::mpsc as std_mpsc,
+    time::{Duration, Instant},
+};
 
 use crate::common::SOFTWARE_UPDATE_URL;
 #[cfg(feature = "flutter")]
@@ -74,7 +79,6 @@ lazy_static::lazy_static! {
     static ref ASYNC_JOB_STATUS : Arc<Mutex<String>> = Default::default();
     static ref ASYNC_HTTP_STATUS : Arc<Mutex<HashMap<String, String>>> = Arc::new(Mutex::new(HashMap::new()));
     static ref TEMPORARY_PASSWD : Arc<Mutex<String>> = Arc::new(Mutex::new("".to_owned()));
-    static ref IS_REMOTE_MODIFY_ENABLED_BY_CONTROL_PERMISSIONS : Arc<Mutex<Option<bool>>> = Arc::new(Mutex::new(None));
 }
 
 #[cfg(all(windows, not(feature = "flutter")))]
@@ -93,8 +97,9 @@ lazy_static::lazy_static! {
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 lazy_static::lazy_static! {
     static ref OPTION_SYNCED: Arc<Mutex<bool>> = Default::default();
+    static ref REMOTE_MODIFICATION_BLOCKED: Mutex<bool> = Mutex::new(true);
     static ref OPTIONS : Arc<Mutex<HashMap<String, String>>> = Arc::new(Mutex::new(Config::get_options()));
-    pub static ref SENDER : Mutex<mpsc::UnboundedSender<ipc::Data>> = Mutex::new(check_connect_status(true));
+    static ref SENDER : Mutex<mpsc::UnboundedSender<StatusRequest>> = Mutex::new(check_connect_status(true));
     static ref CHILDREN : Children = Default::default();
 }
 
@@ -648,10 +653,7 @@ pub fn get_mouse_time() -> f64 {
 #[inline]
 pub fn check_mouse_time() {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    {
-        let sender = SENDER.lock().unwrap();
-        allow_err!(sender.send(ipc::Data::MouseMoveTime(0)));
-    }
+    allow_err!(send_status_message(ipc::Data::MouseMoveTime(0)));
 }
 
 #[inline]
@@ -1361,10 +1363,22 @@ pub fn start_option_status_sync() {
     let _sender = SENDER.lock().unwrap();
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+enum StatusRequest {
+    Message(ipc::Data),
+    RemoteModificationBlocked(Instant, std_mpsc::SyncSender<bool>),
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub(crate) fn send_status_message(data: ipc::Data) -> hbb_common::ResultType<()> {
+    SENDER.lock().unwrap().send(StatusRequest::Message(data))?;
+    Ok(())
+}
+
 // not call directly
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-fn check_connect_status(reconnect: bool) -> mpsc::UnboundedSender<ipc::Data> {
-    let (tx, rx) = mpsc::unbounded_channel::<ipc::Data>();
+fn check_connect_status(reconnect: bool) -> mpsc::UnboundedSender<StatusRequest> {
+    let (tx, rx) = mpsc::unbounded_channel();
     std::thread::spawn(move || check_connect_status_(reconnect, rx));
     tx
 }
@@ -1443,7 +1457,7 @@ async fn sync_controlling_session_count(
 // because windows named pipe has serious memory leak issue.
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tokio::main(flavor = "current_thread")]
-async fn check_connect_status_(reconnect: bool, rx: mpsc::UnboundedReceiver<ipc::Data>) {
+async fn check_connect_status_(reconnect: bool, rx: mpsc::UnboundedReceiver<StatusRequest>) {
     #[cfg(not(feature = "flutter"))]
     let mut key_confirmed = false;
     let mut rx = rx;
@@ -1457,6 +1471,9 @@ async fn check_connect_status_(reconnect: bool, rx: mpsc::UnboundedReceiver<ipc:
     loop {
         if let Ok(mut c) = ipc::connect(1000, "").await {
             let mut timer = crate::capylink_interval(time::interval(time::Duration::from_secs(1)));
+            let mut next_policy_request_id = 1;
+            let mut policy_requests: HashMap<u64, (Instant, std_mpsc::SyncSender<bool>)> =
+                HashMap::new();
             #[cfg(feature = "flutter")]
             let mut incoming_conn_count = 0;
             #[cfg(feature = "flutter")]
@@ -1522,8 +1539,11 @@ async fn check_connect_status_(reconnect: bool, rx: mpsc::UnboundedReceiver<ipc:
                                     incoming_conn_count,
                                 };
                             }
-                            Ok(Some(ipc::Data::ControlPermissionsRemoteModify(v))) => {
-                                *IS_REMOTE_MODIFY_ENABLED_BY_CONTROL_PERMISSIONS.lock().unwrap() = v;
+                            Ok(Some(ipc::Data::RemoteModificationBlocked(request_id, Some(blocked)))) => {
+                                *REMOTE_MODIFICATION_BLOCKED.lock().unwrap() = blocked;
+                                if let Some((_, reply)) = policy_requests.remove(&request_id) {
+                                    reply.send(blocked).ok();
+                                }
                             }
                             #[cfg(target_os = "windows")]
                             Ok(Some(ipc::Data::FileTransferEnabledState(v))) => {
@@ -1538,7 +1558,21 @@ async fn check_connect_status_(reconnect: bool, rx: mpsc::UnboundedReceiver<ipc:
                             _ => {}
                         }
                     }
-                    Some(data) = rx.recv() => {
+                    Some(request) = rx.recv() => {
+                        let data = match request {
+                            StatusRequest::Message(data) => data,
+                            StatusRequest::RemoteModificationBlocked(deadline, reply) => {
+                                let now = Instant::now();
+                                policy_requests.retain(|_, (deadline, _)| *deadline > now);
+                                if deadline <= now {
+                                    continue;
+                                }
+                                let id = next_policy_request_id;
+                                next_policy_request_id += 1;
+                                policy_requests.insert(id, (deadline, reply));
+                                ipc::Data::RemoteModificationBlocked(id, None)
+                            }
+                        };
                         #[cfg(feature = "flutter")]
                         if matches!(&data, ipc::Data::ControllingSessionCount(_)) {
                             if !is_cm && sync_controlling_session_count(&mut c, acknowledged_session_count).await.is_err() {
@@ -1559,13 +1593,14 @@ async fn check_connect_status_(reconnect: bool, rx: mpsc::UnboundedReceiver<ipc:
                         c.send(&ipc::Data::Options(None)).await.ok();
                         c.send(&ipc::Data::Config(("id".to_owned(), None))).await.ok();
                         c.send(&ipc::Data::Config(("temporary-password".to_owned(), None))).await.ok();
-                        c.send(&ipc::Data::ControlPermissionsRemoteModify(None)).await.ok();
+                        c.send(&ipc::Data::RemoteModificationBlocked(0, None)).await.ok();
                         #[cfg(target_os = "windows")]
                         c.send(&ipc::Data::FileTransferEnabledState(None)).await.ok();
                     }
                 }
             }
         }
+        *REMOTE_MODIFICATION_BLOCKED.lock().unwrap() = true;
         if !reconnect {
             OPTIONS
                 .lock()
@@ -1832,10 +1867,37 @@ pub fn max_encrypt_len() -> usize {
     hbb_common::config::ENCRYPT_MAX_LEN
 }
 
-pub fn is_remote_modify_enabled_by_control_permissions() -> Option<bool> {
-    *IS_REMOTE_MODIFY_ENABLED_BY_CONTROL_PERMISSIONS
-        .lock()
-        .unwrap()
+pub fn is_remote_modification_blocked() -> bool {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        *REMOTE_MODIFICATION_BLOCKED.lock().unwrap()
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        get_option(keys::OPTION_ACCESS_MODE) == "view"
+    }
+}
+
+pub fn is_remote_modification_blocked_now() -> bool {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let timeout = Duration::from_millis(120);
+        let (reply, result) = std_mpsc::sync_channel(1);
+        if SENDER
+            .lock()
+            .unwrap()
+            .send(StatusRequest::RemoteModificationBlocked(
+                Instant::now() + timeout,
+                reply,
+            ))
+            .is_err()
+        {
+            return true;
+        }
+        result.recv_timeout(timeout).unwrap_or(true)
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    is_remote_modification_blocked()
 }
 
 #[cfg(test)]

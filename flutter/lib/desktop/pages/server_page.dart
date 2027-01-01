@@ -15,6 +15,7 @@ import '../../common/formatter/id_formatter.dart';
 import '../../common/widgets/chat_page.dart';
 import '../../models/platform_model.dart';
 import '../../models/server_model.dart';
+import '../../models/state_model.dart';
 import '../capylink_ui/chat.dart';
 import '../capylink_ui/file_transfer.dart';
 import '../capylink_ui/incoming.dart';
@@ -49,8 +50,8 @@ class _DesktopServerPageState extends State<DesktopServerPage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && !allowRemoteCMModification()) {
-      shouldBeBlocked(_blocked, null);
+    if (state == AppLifecycleState.resumed) {
+      shouldBeBlocked(_blocked);
     }
   }
 
@@ -74,10 +75,10 @@ class _DesktopServerPageState extends State<DesktopServerPage>
   Widget build(BuildContext context) {
     return ChangeNotifierProvider.value(
       value: gFFI.serverModel,
-      child: Consumer<ServerModel>(builder: (context, model, _) {
+      child: Consumer<ServerModel>(builder: (context, model, _) => Obx(() {
         final request = model.pendingRequest;
         final bubble = model.bubbleClient;
-        final canModify = allowRemoteCMModification();
+        final canModify = !stateGlobal.remoteModificationBlocked.value;
         Widget content;
         if (request != null) {
           const size = kConnectionManagerWindowSizeClosedChat;
@@ -86,7 +87,7 @@ class _DesktopServerPageState extends State<DesktopServerPage>
             child: SizedBox.fromSize(
                 size: size, child: buildConnectionCard(request)),
           );
-          if (!canModify) content = ExcludeFocus(child: content);
+          content = ExcludeFocus(excluding: !canModify, child: content);
         } else {
           content = Column(children: [
             GestureDetector(
@@ -110,17 +111,15 @@ class _DesktopServerPageState extends State<DesktopServerPage>
           ]);
         }
         final body = Scaffold(
-            body: canModify
-                ? content
-                : buildRemoteBlock(
-                    child: content,
-                    block: _blocked,
-                    mask: request == null,
-                  ));
+            body: buildRemoteBlock(
+          child: content,
+          block: _blocked,
+          mask: request == null,
+        ));
         return isLinux
             ? buildVirtualWindowFrame(context, body)
             : workaroundWindowBorder(context, body);
-      }),
+      })),
     );
   }
 }
@@ -180,10 +179,8 @@ class ConnectionManagerState extends State<ConnectionManager>
     }
     if (state != AppLifecycleState.resumed) return;
     gFFI.serverModel.setPanelOpen(true);
-    if (!allowRemoteCMModification()) {
-      shouldBeBlocked(_controlPageBlock, null);
-      shouldBeBlocked(_sidePageBlock, null);
-    }
+    shouldBeBlocked(_controlPageBlock);
+    shouldBeBlocked(_sidePageBlock);
   }
 
   void _select(int? id) {
@@ -212,23 +209,21 @@ class ConnectionManagerState extends State<ConnectionManager>
           }
         });
       }
-      final canModify = allowRemoteCMModification();
+      final canModify = !stateGlobal.remoteModificationBlocked.value;
       final card = buildConnectionCard(client);
-      final controls = canModify
-          ? card
-          : buildRemoteBlock(
-              child: ExcludeFocus(child: card),
-              block: _controlPageBlock,
-              mask: false,
-            );
+      final controls = buildRemoteBlock(
+        child: ExcludeFocus(excluding: !canModify, child: card),
+        block: _controlPageBlock,
+        mask: false,
+      );
       final side = buildSidePage(client);
       return IncomingPage(
         clients: clients,
         selected: client,
         onSelect: _select,
         controls: controls,
-        side: side == null || canModify
-            ? side
+        side: side == null
+            ? null
             : buildRemoteBlock(child: side, block: _sidePageBlock, mask: true),
       );
     });
@@ -548,22 +543,20 @@ class _CmControlPanel extends StatelessWidget {
               ),
             ),
           ]),
-        Offstage(
-          offstage: !client.fromSwitch,
-          child: buildButton(context,
+        if (client.fromSwitch)
+          buildButton(context,
               secondary: true,
               color: Colors.purple,
               onClick: () => handleSwitchBack(context),
               icon: Icon(Icons.reply, color: Colors.white),
               text: "Switch Sides",
               textColor: Colors.white),
-        ),
-        Offstage(
-          offstage: !showElevation,
-          child: buildButton(
+        if (showElevation)
+          buildButton(
             context,
             secondary: true,
             color: MyTheme.accent,
+            requiresLocalInput: true,
             onClick: () {
               handleElevate(context);
               if (desktopType == DesktopType.cm) windowManager.minimize();
@@ -576,7 +569,6 @@ class _CmControlPanel extends StatelessWidget {
             text: 'Elevate',
             textColor: Colors.white,
           ),
-        ),
         Row(
           children: [
             Expanded(
@@ -624,13 +616,13 @@ class _CmControlPanel extends StatelessWidget {
     return Column(
       mainAxisAlignment: MainAxisAlignment.end,
       children: [
-        Offstage(
-          offstage: !showElevation || !showAccept,
-          child: buildButton(context, color: Colors.green[700], onClick: () {
+        if (showElevation && showAccept)
+          buildButton(context, color: Colors.green[700], onClick: () {
             handleAccept(context);
             handleElevate(context);
           },
               secondary: true,
+              requiresLocalInput: true,
               text: 'Accept and Elevate',
               icon: Icon(
                 Icons.security_rounded,
@@ -639,7 +631,6 @@ class _CmControlPanel extends StatelessWidget {
               ),
               textColor: Colors.white,
               tooltip: 'accept_and_elevate_btn_tooltip'),
-        ),
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
@@ -651,6 +642,7 @@ class _CmControlPanel extends StatelessWidget {
                       context,
                       color: MyTheme.accent,
                       onClick: () => handleAccept(context),
+                      requiresLocalInput: true,
                       text: 'Accept',
                       textColor: Colors.white,
                     ),
@@ -682,6 +674,7 @@ class _CmControlPanel extends StatelessWidget {
       required String text,
       required Color? textColor,
       String? tooltip,
+      bool requiresLocalInput = false,
       bool dropdown = false}) {
     final main = desktopType == DesktopType.main;
     if (!main && secondary) {
@@ -697,7 +690,10 @@ class _CmControlPanel extends StatelessWidget {
       child: InkWell(
         mouseCursor: SystemMouseCursors.click,
         borderRadius: capyButtonCorners,
-        onTap: main ? onClick : () => checkClickTime(client.id, onClick),
+        onTap: main
+            ? onClick
+            : () => checkClickTime(client.id, onClick,
+                requiresLocalInput: requiresLocalInput),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
@@ -789,20 +785,19 @@ class _CmControlPanel extends StatelessWidget {
   }
 }
 
-void checkClickTime(int id, Function() callback) async {
-  if (allowRemoteCMModification()) {
+void checkClickTime(int id, Function() callback,
+    {bool requiresLocalInput = false}) async {
+  final clickCallbackTime = DateTime.now().millisecondsSinceEpoch;
+  if (!requiresLocalInput &&
+      (isWeb ||
+          await bind.mainGetCommon(key: 'is-remote-modification-blocked') ==
+              'false')) {
     callback();
     return;
   }
-  var clickCallbackTime = DateTime.now().millisecondsSinceEpoch;
   await bind.cmCheckClickTime(connId: id);
   Timer(const Duration(milliseconds: 120), () async {
     var d = clickCallbackTime - await bind.cmGetClickTime();
     if (d > 120) callback();
   });
-}
-
-bool allowRemoteCMModification() {
-  return option2bool(kOptionAllowRemoteCmModification,
-      bind.mainGetLocalOption(key: kOptionAllowRemoteCmModification));
 }

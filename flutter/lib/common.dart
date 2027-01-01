@@ -3444,32 +3444,12 @@ Future<void> start_service(bool is_start) async {
   }
 }
 
-Future<bool> canBeBlocked() async {
-  if (isWeb) {
-    // Web can only act as a controller, never as a controlled side,
-    // so it should never be blocked by a remote session.
-    return false;
-  }
-  // First check control permission
-  final controlPermission = await bind.mainGetCommon(
-      key: "is-remote-modify-enabled-by-control-permissions");
-  if (controlPermission == "true") {
-    return false;
-  } else if (controlPermission == "false") {
-    return true;
-  }
+bool canBeBlocked() =>
+    !isWeb &&
+    bind.mainGetCommonSync(key: 'is-remote-modification-blocked') == 'true';
 
-  // Check local settings
-  var accessMode = await bind.mainGetOption(key: kOptionAccessMode);
-  var isCustomAccessMode = accessMode != 'full' && accessMode != 'view';
-  var option = option2bool(kOptionAllowRemoteConfigModification,
-      await bind.mainGetOption(key: kOptionAllowRemoteConfigModification));
-  return accessMode == 'view' || (isCustomAccessMode && !option);
-}
-
-// to-do: web not implemented
-Future<void> shouldBeBlocked(RxBool block, WhetherUseRemoteBlock? use) async {
-  if (use != null && !await use()) {
+Future<void> shouldBeBlocked(RxBool block) async {
+  if (!canBeBlocked()) {
     block.value = false;
     return;
   }
@@ -3477,37 +3457,35 @@ Future<void> shouldBeBlocked(RxBool block, WhetherUseRemoteBlock? use) async {
   await bind.mainCheckMouseTime();
   Timer(const Duration(milliseconds: 120), () async {
     var d = time0 - await bind.mainGetMouseTime();
-    if (d < 120) {
-      block.value = true;
-    } else {
-      block.value = false;
-    }
+    block.value = d < 120 && canBeBlocked();
   });
 }
 
-typedef WhetherUseRemoteBlock = Future<bool> Function();
 Widget buildRemoteBlock(
-    {required Widget child,
-    required RxBool block,
-    required bool mask,
-    WhetherUseRemoteBlock? use}) {
-  return Obx(() => MouseRegion(
-        onEnter: (_) async {
-          await shouldBeBlocked(block, use);
-        },
-        onExit: (event) => block.value = false,
-        child: Stack(children: [
-          // scope block tab
-          preventMouseKeyBuilder(child: child, block: block.value),
-          // mask block click, cm not block click and still use check_click_time to avoid block local click
-          if (mask)
-            Offstage(
-                offstage: !block.value,
-                child: Container(
-                  color: Colors.black.withOpacity(0.5),
-                )),
-        ]),
-      ));
+    {required Widget child, required RxBool block, required bool mask}) {
+  bool? checkedPolicy;
+  void checkPolicy(PointerEvent _) {
+    final blocked = stateGlobal.remoteModificationBlocked.value;
+    if (checkedPolicy == blocked) return;
+    checkedPolicy = blocked;
+    shouldBeBlocked(block);
+  }
+
+  return Obx(() {
+    final blocked = stateGlobal.remoteModificationBlocked.value && block.value;
+    return MouseRegion(
+      onEnter: checkPolicy,
+      onHover: checkPolicy,
+      onExit: (_) {
+        checkedPolicy = null;
+        block.value = false;
+      },
+      child: Stack(children: [
+        preventMouseKeyBuilder(child: child, block: blocked),
+        if (mask && blocked) Container(color: Colors.black.withOpacity(0.5)),
+      ]),
+    );
+  });
 }
 
 Widget preventMouseKeyBuilder({required Widget child, required bool block}) {

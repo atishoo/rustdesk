@@ -542,7 +542,7 @@ pub enum Data {
     HasNoActiveConns(Option<bool>),
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     Whiteboard((String, crate::whiteboard::CustomEvent)),
-    ControlPermissionsRemoteModify(Option<bool>),
+    RemoteModificationBlocked(u64, Option<bool>),
     #[cfg(target_os = "windows")]
     FileTransferEnabledState(Option<bool>),
     /// CM -> server: the connection manager's WINDOW went away, which is not the same event
@@ -1472,13 +1472,17 @@ async fn handle(data: Data, stream: &mut Connection) {
                 // Port forward session count is only a get value.
             }
         },
-        Data::ControlPermissionsRemoteModify(_) => {
+        Data::RemoteModificationBlocked(request_id, None) => {
             use hbb_common::rendezvous_proto::control_permissions::Permission;
-            let state =
-                crate::server::get_control_permission_state(Permission::remote_modify, true);
+            let blocked =
+                crate::server::get_control_permission_state(Permission::remote_modify, true)
+                    .map_or_else(
+                        || Config::get_option(keys::OPTION_ACCESS_MODE) == "view",
+                        |enabled| !enabled,
+                    );
             allow_err!(
                 stream
-                    .send(&Data::ControlPermissionsRemoteModify(state))
+                    .send(&Data::RemoteModificationBlocked(request_id, Some(blocked)))
                     .await
             );
         }
@@ -2676,11 +2680,7 @@ pub async fn clear_wayland_screencast_restore_token(key: String) -> ResultType<b
     not(any(target_os = "android", target_os = "ios"))
 ))]
 pub fn update_controlling_session_count(count: usize) -> ResultType<()> {
-    crate::ui_interface::SENDER
-        .lock()
-        .unwrap()
-        .send(Data::ControllingSessionCount(count))?;
-    Ok(())
+    crate::ui_interface::send_status_message(Data::ControllingSessionCount(count))
 }
 
 #[cfg(target_os = "linux")]

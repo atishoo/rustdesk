@@ -525,7 +525,6 @@ class MyIdMenu: Reactor.Component {
                 {!disable_settings && <li #enable-lan-discovery><span>{svg_checkmark}</span>{translate('Enable LAN discovery')}</li>}
                 <AudioInputs />
                 <Enhancements />
-                {!disable_settings && <li #allow-remote-config-modification><span>{svg_checkmark}</span>{translate('Enable remote configuration modification')}</li>}
                 {!disable_settings && <div .separator />}
                 {!disable_settings && !hide_server_settings && <li #custom-server>{translate('ID/Relay Server')}</li>}
                 {!disable_settings && <li #whitelist title={translate('whitelist_tip')}>{translate('IP Whitelisting')}</li>}
@@ -1503,24 +1502,17 @@ function self.onMouse(evt) {
 }
 
 function check_if_overlay() {
-    var enabled;
-    var is_enabled_by_control_permissions = handler.is_remote_modify_enabled_by_control_permissions();
-    if (is_enabled_by_control_permissions == "true") {
-        enabled = true;
-    } else if (is_enabled_by_control_permissions == "false") {
-        enabled = false;
-    } else {
-        enabled = handler.get_option('allow-remote-config-modification') == 'Y';
+    if (!handler.is_remote_modification_blocked()) {
+        $(#overlay).style#display = 'none';
+        return;
     }
-    if (!enabled) {
-        var time0 = getTime();
-        handler.check_mouse_time();
-        self.timer(120ms, function() {
-            if (!enter) return;
-            var d = time0 - handler.get_mouse_time();
-            if (d < 120) $(#overlay).style#display = 'block';
-        });
-    }
+    var time0 = getTime();
+    handler.check_mouse_time();
+    self.timer(120ms, function() {
+        if (!enter || !handler.is_remote_modification_blocked()) return;
+        var d = time0 - handler.get_mouse_time();
+        if (d < 120) $(#overlay).style#display = 'block';
+    });
 }
 
 checkConnectStatus();

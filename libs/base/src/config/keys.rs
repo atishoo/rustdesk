@@ -55,7 +55,6 @@ pub const OPTION_HIDE_ELEVATE_BUTTON_IN_ACCEPT_WINDOW: &str =
     "hide-elevate-button-in-accept-window";
 pub const OPTION_ALLOW_SCOPE_VIOLATION_CLOSE: &str = "allow-scope-violation-close";
 pub const OPTION_ALLOW_SCOPE_VIOLATION_ALARM: &str = "allow-scope-violation-alarm";
-pub const OPTION_ALLOW_REMOTE_CONFIG_MODIFICATION: &str = "allow-remote-config-modification";
 pub const OPTION_ENABLE_LAN_DISCOVERY: &str = "enable-lan-discovery";
 pub const OPTION_DIRECT_ACCESS_PORT: &str = "direct-access-port";
 pub const OPTION_WHITELIST: &str = "whitelist";
@@ -177,7 +176,6 @@ pub const OPTION_FLUTTER_PEER_TAB_ORDER: &str = "peer-tab-order";
 pub const OPTION_FLUTTER_PEER_TAB_VISIBLE: &str = "peer-tab-visible";
 pub const OPTION_FLUTTER_PEER_CARD_UI_TYLE: &str = "peer-card-ui-type";
 pub const OPTION_FLUTTER_CURRENT_AB_NAME: &str = "current-ab-name";
-pub const OPTION_ALLOW_REMOTE_CM_MODIFICATION: &str = "allow-remote-cm-modification";
 pub const OPTION_ALLOW_SYNC_CLIPBOARD_BETWEEN_SESSIONS: &str =
     "allow-sync-clipboard-between-sessions";
 pub const OPTION_ALLOW_UNICODE_INPUT: &str = "allow-unicode-input";
@@ -274,7 +272,6 @@ pub const KEYS_LOCAL_SETTINGS: &[&str] = &[
     OPTION_DISABLE_GROUP_PANEL,
     OPTION_DISABLE_DISCOVERY_PANEL,
     OPTION_PRE_ELEVATE_SERVICE,
-    OPTION_ALLOW_REMOTE_CM_MODIFICATION,
     OPTION_ALLOW_SYNC_CLIPBOARD_BETWEEN_SESSIONS,
     OPTION_ENABLE_CHECK_UPDATE,
     OPTION_PRINTER_INCOMING_JOB_ACTION,
@@ -312,7 +309,6 @@ pub const KEYS_SETTINGS: &[&str] = &[
     OPTION_ENABLE_PRIVACY_MODE,
     OPTION_ALLOW_SCOPE_VIOLATION_CLOSE,
     OPTION_ALLOW_SCOPE_VIOLATION_ALARM,
-    OPTION_ALLOW_REMOTE_CONFIG_MODIFICATION,
     OPTION_ALLOW_NUMERNIC_ONE_TIME_PASSWORD,
     OPTION_ENABLE_LAN_DISCOVERY,
     OPTION_DIRECT_SERVER,

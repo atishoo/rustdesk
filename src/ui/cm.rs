@@ -118,6 +118,10 @@ impl SciterConnectionManager {
         crate::ui_cm_interface::get_click_time() as _
     }
 
+    fn is_remote_modification_blocked(&self) -> bool {
+        crate::ui_interface::is_remote_modification_blocked_now()
+    }
+
     fn switch_permission(&self, id: i32, name: String, enabled: bool) {
         crate::ui_cm_interface::switch_permission(id, name, enabled);
     }
@@ -181,6 +185,7 @@ impl sciter::EventHandler for SciterConnectionManager {
         fn t(String);
         fn check_click_time(i32);
         fn get_click_time();
+        fn is_remote_modification_blocked();
         fn get_icon();
         fn close(i32);
         fn remove_disconnected_connection(i32);

@@ -48,7 +48,6 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     return buildRemoteBlock(
       block: _block,
       mask: true,
-      use: canBeBlocked,
       child: LayoutBuilder(builder: (context, size) {
         final local = LocalDevicePane(
           contentKey: _childKey,
@@ -345,7 +344,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     super.didChangeAppLifecycleState(state);
     if (state == AppLifecycleState.resumed) {
-      shouldBeBlocked(_block, canBeBlocked);
+      shouldBeBlocked(_block);
     }
   }
 }

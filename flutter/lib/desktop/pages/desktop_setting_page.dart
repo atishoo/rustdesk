@@ -137,9 +137,7 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
   bool get wantKeepAlive => true;
 
   final RxBool _block = false.obs;
-  final RxBool _canBeBlocked = false.obs;
   final _showShortcuts = false.obs;
-  Timer? _videoConnTimer;
 
   _DesktopSettingPageState(SettingsTabKey initialTabkey) {
     var initialIndex = DesktopSettingPage.tabKeys.indexOf(initialTabkey);
@@ -167,7 +165,7 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     super.didChangeAppLifecycleState(state);
     if (state == AppLifecycleState.resumed) {
-      shouldBeBlocked(_block, canBeBlocked);
+      shouldBeBlocked(_block);
     }
   }
 
@@ -175,22 +173,10 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _videoConnTimer =
-        periodic_immediate(Duration(milliseconds: 1000), () async {
-      if (!mounted) {
-        return;
-      }
-      final blocked = await canBeBlocked();
-      if (!mounted) {
-        return;
-      }
-      _canBeBlocked.value = blocked;
-    });
   }
 
   @override
   void dispose() {
-    _videoConnTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     Get.delete<PageController>(tag: _kSettingPageControllerTag);
     Get.delete<Rx<SettingsTabKey>>(tag: _kSettingPageTabKeyTag);
@@ -288,13 +274,12 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
   Widget _buildBlock(Widget child) {
     // check both mouseMoveTime and videoConnCount
     return Obx(() {
-      final videoConnBlock =
-          _canBeBlocked.value && stateGlobal.videoConnCount > 0;
+      final videoConnBlock = stateGlobal.remoteModificationBlocked.value &&
+          stateGlobal.videoConnCount > 0;
       return Stack(children: [
         buildRemoteBlock(
           block: _block,
           mask: false,
-          use: canBeBlocked,
           child: preventMouseKeyBuilder(
             child: child,
             block: videoConnBlock,
@@ -1303,11 +1288,6 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
           kOptionEnablePrivacyMode,
           Icons.visibility_off_outlined
         ),
-      (
-        'Enable remote configuration modification',
-        kOptionAllowRemoteConfigModification,
-        Icons.tune_rounded
-      ),
     ];
     final rows = [
       for (final (label, key, icon) in permissions)

@@ -18,6 +18,7 @@ import '../mobile/pages/server_page.dart';
 import '../mobile/widgets/android_file_transfer_setup.dart';
 import '../utils/android_documents.dart';
 import 'model.dart';
+import 'state_model.dart';
 
 const kLoginDialogTag = "LOGIN";
 
@@ -153,6 +154,9 @@ class ServerModel with ChangeNotifier {
     timerCallback() async {
       final connectionStatus =
           jsonDecode(await bind.mainGetConnectStatus()) as Map<String, dynamic>;
+      if (isDesktop) {
+        stateGlobal.remoteModificationBlocked.value = canBeBlocked();
+      }
       final statusNum = connectionStatus['status_num'] as int;
       if (statusNum != _connectStatus) {
         _connectStatus = statusNum;
@@ -799,7 +803,7 @@ class ServerModel with ChangeNotifier {
           if (client.inVoiceCall) await bind.cmCloseVoiceCall(id: id);
           break;
       }
-    });
+    }, requiresLocalInput: action == 'accept' || action == 'elevate');
   }
 
   void showLoginDialog(Client client) {

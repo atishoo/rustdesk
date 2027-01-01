@@ -155,6 +155,7 @@ pub fn start(args: &mut [String]) {
     }
     if args.is_empty() {
         std::thread::spawn(move || check_zombie());
+        start_option_status_sync();
         crate::common::check_software_update();
         frame.event_handler(UI {});
         frame.sciter_handler(UIHostHandler {});
@@ -778,13 +779,8 @@ impl UI {
         crate::ui_interface::get_builtin_option(&key)
     }
 
-    fn is_remote_modify_enabled_by_control_permissions(&self) -> String {
-        match crate::ui_interface::is_remote_modify_enabled_by_control_permissions() {
-            Some(true) => "true",
-            Some(false) => "false",
-            None => "",
-        }
-        .to_string()
+    fn is_remote_modification_blocked(&self) -> bool {
+        crate::ui_interface::is_remote_modification_blocked()
     }
 }
 
@@ -895,7 +891,7 @@ impl sciter::EventHandler for UI {
         fn verify_login(String, String);
         fn is_option_fixed(String);
         fn get_builtin_option(String);
-        fn is_remote_modify_enabled_by_control_permissions();
+        fn is_remote_modification_blocked();
     }
 }
 

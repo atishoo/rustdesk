@@ -19,6 +19,7 @@ class StateGlobal {
   final svcStatus = SvcStatus.notReady.obs;
   final RxInt videoConnCount = 0.obs;
   final RxInt incomingConnCount = 0.obs;
+  final RxBool remoteModificationBlocked = true.obs;
   final RxBool isFocused = false.obs;
   // for mobile and web
   bool isInMainPage = true;
