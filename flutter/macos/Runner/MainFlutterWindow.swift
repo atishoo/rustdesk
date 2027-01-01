@@ -15,7 +15,6 @@ import sqflite
 import uni_links_desktop
 import url_launcher_macos
 import wakelock_plus
-import window_manager
 import window_size
 import texture_rgba_renderer
 
@@ -104,6 +103,8 @@ class MainFlutterWindow: NSWindow {
             collectionBehavior.formUnion([.fullScreenNone, .fullScreenDisallowsTiling])
             standardWindowButton(.zoomButton)?.isEnabled = false
         }
+        // A window that starts hidden does not trigger Flutter's viewWillAppear startup.
+        flutterViewController.engine.run(withEntrypoint: nil)
     }
 
     private let titlebarCenters = NSMapTable<NSView, NSNumber>.weakToStrongObjects()
@@ -147,7 +148,6 @@ class MainFlutterWindow: NSWindow {
         if dismissingPrompt && NSApp.isActive {
             NSApp.hide(nil)
         }
-        hiddenWindowAtLaunch()
     }
 
     /// Override window theme.
@@ -303,7 +303,7 @@ class MainFlutterWindow: NSWindow {
                         self.setWindowButtonCenter(center, in: window)
                     }
                     result(nil)
-                case "showChatBubbleInactive":
+                case "showCmWindowInactive":
                     if let window = registrar.view?.window {
                         if window.isMiniaturized { window.deminiaturize(nil) }
                         window.orderFront(nil)

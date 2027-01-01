@@ -33,11 +33,8 @@ class RdPlatformChannel {
   Future<void> updateTabPreview(List args) =>
       _hostMethodChannel.invokeMethod<void>('updateTabPreview', args);
 
-  Future<void> showMinimizedInactive() =>
-      _hostMethodChannel.invokeMethod('showMinimizedInactive');
-
-  Future<void> showChatBubbleInactive() =>
-      _hostMethodChannel.invokeMethod('showChatBubbleInactive');
+  Future<void> showCmWindowInactive() =>
+      _hostMethodChannel.invokeMethod('showCmWindowInactive');
 
   final MethodChannel _shortcutsInhibitChannel =
       MethodChannel("org.capylink.capylink/shortcuts_inhibit");

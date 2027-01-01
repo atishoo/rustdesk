@@ -197,7 +197,9 @@ static void my_application_activate(GApplication* application) {
   }
   gtk_window_set_default_size(window, width, height);   // <-- comment this line
   // gtk_widget_show(GTK_WIDGET(window));
-  gtk_widget_set_opacity(GTK_WIDGET(window), 0);
+  if (!gIsConnectionManager) {
+    gtk_widget_set_opacity(GTK_WIDGET(window), 0);
+  }
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   fl_dart_project_set_dart_entrypoint_arguments(project, self->dart_entrypoint_arguments);
@@ -206,11 +208,21 @@ static void my_application_activate(GApplication* application) {
   gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(view));
 
   try_set_transparent(window, gtk_window_get_screen(window), view);
-  gtk_widget_show(GTK_WIDGET(window));
+  if (gIsConnectionManager) {
+    gtk_widget_realize(GTK_WIDGET(window));
+  } else {
+    gtk_widget_show(GTK_WIDGET(window));
+  }
 #ifdef HAS_ARM64_XWAYLAND_FALLBACK
   try_xwayland_for_missing_gl_config(window);
 #endif
   gtk_widget_show(GTK_WIDGET(view));
+  if (gIsConnectionManager) {
+    // Start Dart and its IPC while the toplevel remains unmapped. Flutter 3.24
+    // starts the engine when its GL area is realized. Newer FlView does it itself.
+    GtkWidget* gl_area = find_gl_area(GTK_WIDGET(view));
+    gtk_widget_realize(gl_area != nullptr ? gl_area : GTK_WIDGET(view));
+  }
 
   // Register callback for sub-windows created by desktop_multi_window plugin.
   // Handles both Wayland shortcuts inhibition (guarded inside) and side button

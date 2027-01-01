@@ -178,15 +178,12 @@ bool FlutterWindow::OnCreate() {
 
   channel.SetMethodCallHandler(
     [this](const flutter::MethodCall<>& call, std::unique_ptr<flutter::MethodResult<>> result) {
-      if (call.method_name() == "showMinimizedInactive") {
-        ShowWindow(GetHandle(), SW_SHOWMINNOACTIVE);
+      if (call.method_name() == "showCmWindowInactive") {
+        ShowWindow(GetHandle(), SW_SHOWNOACTIVATE);
         // The service can supply SW_HIDE for the process's first ShowWindow.
         if (!IsWindowVisible(GetHandle())) {
-          ShowWindow(GetHandle(), SW_SHOWMINNOACTIVE);
+          ShowWindow(GetHandle(), SW_SHOWNOACTIVATE);
         }
-        result->Success();
-      } else if (call.method_name() == "showChatBubbleInactive") {
-        ShowWindow(GetHandle(), SW_SHOWNOACTIVATE);
         result->Success();
       } else if (call.method_name() == "updateTabPreview") {
         const auto* args = std::get_if<flutter::EncodableList>(call.arguments());

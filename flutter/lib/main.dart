@@ -102,7 +102,6 @@ Future<void> main(List<String> args) async {
         break;
     }
   } else if (args.isNotEmpty && args.first == '--cm') {
-    debugPrint("--cm started");
     desktopType = DesktopType.cm;
     await windowManager.ensureInitialized();
     runConnectionManagerScreen();
@@ -305,38 +304,32 @@ void runConnectionManagerScreen() async {
     const DesktopServerPage(),
     MyTheme.currentThemeMode(),
   );
-  await prepareCmWindow();
+  cmWindowReady.complete();
   // Start the uni links handler and redirect links to Native, not for Flutter.
   listenUniLinks(handleByFlutter: false);
 }
 
 final cmWindowReady = Completer<void>();
+Future<void>? _cmWindowPreparation;
 const _chatBubbleSize = Size(340, 280);
 
-Future<void> prepareCmWindow() async {
-  try {
-    final options = getHiddenTitleBarWindowOptions(
-        size: _chatBubbleSize, alwaysOnTop: true);
-    await windowManager.waitUntilReadyToShow(options, null);
-    await windowManager.setSizeAlignment(_chatBubbleSize, Alignment.topRight);
-    setResizable(false);
-    await windowManager
-        .setTitle("${getWindowName()} - ${translate('Incoming connection')}");
-    if (isWindows) {
-      await RdPlatformChannel.instance.showMinimizedInactive();
-    } else {
-      await dismissCmWindow();
-    }
-  } finally {
-    await windowManager.setOpacity(1);
-    cmWindowReady.complete();
-  }
+Future<void> _prepareCmWindow() async {
+  // Window setup can activate an unseen Windows window. Defer it until a prompt.
+  await windowManager
+      .waitUntilReadyToShow(getHiddenTitleBarWindowOptions(alwaysOnTop: true));
+  setResizable(false);
+  await windowManager
+      .setTitle("${getWindowName()} - ${translate('Incoming connection')}");
 }
 
-// AppKit can ignore miniaturize while a previous restore is still animating.
-// The temporary prompt has no content once the request is resolved.
-Future<void> dismissCmWindow() =>
-    isMacOS ? windowManager.hide() : windowManager.minimize();
+Future<void> dismissCmWindow() async {
+  final server = gFFI.serverModel;
+  if (await windowManager.isVisible() &&
+      server.pendingRequest == null &&
+      server.bubbleClient == null) {
+    await windowManager.hide();
+  }
+}
 
 Future<void> showCmWindow() async {
   await cmWindowReady.future;
@@ -345,6 +338,15 @@ Future<void> showCmWindow() async {
   final requestId = server.pendingRequest?.id;
   final bubbleId = server.bubbleClient?.id;
   if (requestId == null && bubbleId == null) return;
+  bool isCurrent() =>
+      requestId == server.pendingRequest?.id &&
+      (requestId != null || bubbleId == server.bubbleClient?.id);
+  await (_cmWindowPreparation ??=
+      _prepareCmWindow().onError<Object>((error, stack) {
+    _cmWindowPreparation = null;
+    Error.throwWithStackTrace(error, stack);
+  }));
+  if (!isCurrent()) return;
   final size = requestId == null
       ? _chatBubbleSize
       : kConnectionManagerWindowSizeClosedChat;
@@ -353,13 +355,9 @@ Future<void> showCmWindow() async {
   } else {
     await windowManager.setSizeAlignment(size, Alignment.topRight);
   }
-  if (requestId != server.pendingRequest?.id ||
-      (requestId == null && bubbleId != server.bubbleClient?.id)) {
-    return;
-  }
-  // The window_manager plugin activates the app even for inactive chat on macOS and Windows.
-  if (requestId == null && (isWindows || isMacOS)) {
-    await RdPlatformChannel.instance.showChatBubbleInactive();
+  if (!isCurrent()) return;
+  if (isWindows || (isMacOS && requestId == null)) {
+    await RdPlatformChannel.instance.showCmWindowInactive();
   } else {
     await windowManager.show(inactive: requestId == null);
   }
@@ -432,11 +430,15 @@ WindowOptions getHiddenTitleBarWindowOptions(
   if (kUseCompatibleUiMode) {
     defaultTitleBarStyle = TitleBarStyle.normal;
   }
+  final isConnectionManager = desktopType == DesktopType.cm;
   return WindowOptions(
     size: size,
     center: center,
     backgroundColor: (isMacOS && isMainWindow) ? null : Colors.transparent,
-    skipTaskbar: isMacOS && desktopType == DesktopType.cm,
+    // On Windows, explicitly passing false adds even a hidden window to the taskbar.
+    skipTaskbar: isWindows && isConnectionManager
+        ? null
+        : isMacOS && isConnectionManager,
     titleBarStyle: defaultTitleBarStyle,
     alwaysOnTop: alwaysOnTop,
   );
